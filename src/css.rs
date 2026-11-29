@@ -97,8 +97,11 @@ pub fn tokens_css() -> String {
     s.push_str(".mu-scene-header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 12px;background:var(--bg-panel);border:1px solid var(--border-wireframe);border-radius:6px}\n");
     s.push_str(".mu-scene-brand{display:flex;align-items:center;gap:8px;font-weight:700}\n");
     s.push_str(".mu-area-pill,.mu-badge,.mu-env-pill,.mu-role-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;border:1px solid var(--border-wireframe);background:var(--bg-screen);font-size:12px}\n");
-    s.push_str(".mu-area-nav,.mu-subview-nav,.mu-repo-selector{min-width:0;max-width:100%}\n");
-    s.push_str(".mu-repo-selector{display:flex;align-items:center;gap:8px}\n");
+    s.push_str(".mu-area-nav,.mu-subview-nav,.mu-repo-selector,.mu-app-selector{min-width:0;max-width:100%}\n");
+    s.push_str(".mu-repo-selector,.mu-app-selector{display:flex;flex-wrap:wrap;align-items:center;gap:8px}\n");
+    s.push_str(
+        ".mu-app-label{font-size:13px;font-weight:700;min-width:0;overflow-wrap:anywhere}\n",
+    );
     s.push_str(".mu-segmented{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch;scrollbar-width:thin;padding-bottom:2px}\n");
     s.push_str(".mu-btn,.mu-tab{font-family:var(--font-crt);font-size:13px;line-height:1.2;color:var(--text-primary);background:var(--bg-control);border:1px solid var(--border-wireframe);border-radius:4px;padding:6px 12px;cursor:pointer;white-space:nowrap;flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;box-sizing:border-box}\n");
     s.push_str(".mu-tab[aria-selected=\"true\"],.mu-btn[aria-pressed=\"true\"],.mu-btn-primary{border-color:var(--accent-neon-cyan);background:#1f3452}\n");
@@ -113,17 +116,19 @@ pub fn tokens_css() -> String {
     s.push_str(".mu-card{background:var(--bg-screen)}\n");
     s.push_str(".mu-card-bar,.mu-section-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}\n");
     s.push_str(".mu-card-title,.mu-dialog-title,.mu-section-header h2{margin:0;font-size:14px}\n");
+    s.push_str(".mu-trainway-svg{width:100%;height:auto;display:block;max-width:100%}\n");
     s.push_str(
-        ".mu-trainway-svg,.mu-sparkline-svg{width:100%;height:auto;display:block;max-width:100%}\n",
+        ".mu-sparkline-svg{width:100%;height:40px;max-height:44px;display:block;max-width:100%}\n",
     );
-    s.push_str(".mu-sparkline-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px;align-items:stretch}\n");
-    s.push_str(".mu-sparkline-card{min-width:0}\n");
+    s.push_str(".mu-sparkline-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:10px;align-items:stretch}\n");
+    s.push_str(".mu-sparkline-card{min-width:0;padding:10px 12px;gap:6px}\n");
     s.push_str(".mu-sparkline-card .mu-card-title{overflow-wrap:anywhere}\n");
     s.push_str(".mu-sparkline-kpi{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}\n");
     s.push_str(
         ".mu-kpi-delta,.mu-sparkline-range{font-size:12px;color:var(--text-muted);margin:0}\n",
     );
-    s.push_str(".mu-sparkline-action,.mu-sparkline-card>.mu-btn{align-self:center;width:fit-content;max-width:100%;margin-top:auto;justify-content:center;text-align:center;font-size:12px;line-height:1;padding:1em 2em}\n");
+    s.push_str(".mu-sparkline-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto}\n");
+    s.push_str(".mu-sparkline-action,.mu-sparkline-card>.mu-btn{width:fit-content;max-width:100%;justify-content:center;text-align:center;font-size:12px;line-height:1;padding:5px 12px}\n");
     s.push_str(".mu-matrix-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}\n");
     s.push_str(".mu-matrix-cell{display:flex;flex-direction:column;gap:4px;padding:8px 10px;background:var(--bg-panel);border:1px solid var(--border-wireframe);border-radius:4px;text-align:left;color:var(--text-primary);font-family:var(--font-crt)}\n");
     s.push_str(".mu-matrix-btn{cursor:pointer}\n");
@@ -243,13 +248,32 @@ mod tests {
             ".mu-log-viewer[data-component-id=\"obs-logs-viewer\"] .mu-log-lines{max-height:clamp(360px,68dvh,820px);overflow-y:auto;overscroll-behavior:contain}"
         ));
         assert!(css.contains(
-            ".mu-sparkline-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px;align-items:stretch}"
+            ".mu-area-nav,.mu-subview-nav,.mu-repo-selector,.mu-app-selector{min-width:0;max-width:100%}"
         ));
+        assert!(css.contains(
+            ".mu-repo-selector,.mu-app-selector{display:flex;flex-wrap:wrap;align-items:center;gap:8px}"
+        ));
+        assert!(
+            css.contains(".mu-trainway-svg{width:100%;height:auto;display:block;max-width:100%}")
+        );
+        assert!(css.contains(
+            ".mu-sparkline-svg{width:100%;height:40px;max-height:44px;display:block;max-width:100%}"
+        ));
+        assert!(css.contains(
+            ".mu-sparkline-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:10px;align-items:stretch}"
+        ));
+        assert!(css.contains(".mu-sparkline-card{min-width:0;padding:10px 12px;gap:6px}"));
         assert!(css.contains(
             ".mu-sparkline-kpi{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}"
         ));
         assert!(css.contains(
-            ".mu-sparkline-action,.mu-sparkline-card>.mu-btn{align-self:center;width:fit-content;max-width:100%;margin-top:auto;justify-content:center;text-align:center;font-size:12px;line-height:1;padding:1em 2em}"
+            ".mu-sparkline-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto}"
+        ));
+        assert!(css.contains(
+            ".mu-sparkline-action,.mu-sparkline-card>.mu-btn{width:fit-content;max-width:100%;justify-content:center;text-align:center;font-size:12px;line-height:1;padding:5px 12px}"
+        ));
+        assert!(css.contains(
+            "@media (max-width:520px){.mu-console-scene{padding:8px 10px 20px}.mu-scene-grid,.mu-sparkline-grid{grid-template-columns:1fr}.mu-btn,.mu-tab{min-width:44px;min-height:44px}input,select,textarea,.mu-input{font-size:16px}}"
         ));
     }
 

@@ -28,6 +28,37 @@ pub const BG_CANVAS: &str = "#0e1116";
 pub const BG_PANEL: &str = "#141922";
 pub const BG_SCREEN: &str = "#090c10";
 pub const BG_CONTROL: &str = "#1b2230";
+
+/// Minimum logical card width used by [`responsive_card_grid`].
+pub const CARD_MIN_W: f64 = 220.0;
+/// Compact target card row height used by [`responsive_card_grid`].
+pub const CARD_TARGET_H: f64 = 128.0;
+/// Maximum rendered wireframe height for a [`SparklineCard`] tile.
+const SPARKLINE_CARD_MAX_H: f64 = 136.0;
+
+/// Compute `(cols, rows)` for a responsive card grid inside `(inner_w, inner_h)` with `gap`.
+///
+/// Collapses to `1` column when `inner_w < 460.0` and packs `2..=6` columns on wider viewports.
+#[must_use]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)]
+pub fn responsive_card_grid(inner_w: f64, inner_h: f64, gap: f64) -> (usize, usize) {
+    let g = if gap.is_finite() { gap.max(0.0) } else { 0.0 };
+    let cols = if !inner_w.is_finite() || inner_w < 460.0 {
+        1
+    } else {
+        (((inner_w + g) / (CARD_MIN_W + g)).floor() as usize).clamp(2, 6)
+    };
+    let rows = if !inner_h.is_finite() || inner_h <= 0.0 {
+        1
+    } else {
+        (((inner_h + g) / (CARD_TARGET_H + g)).floor() as usize).max(1)
+    };
+    (cols, rows)
+}
 pub use crate::tokens::wireframe::BG_DISABLED;
 pub const BORDER: &str = "#2b3440";
 pub use crate::tokens::wireframe::BORDER_DISABLED;
@@ -1723,6 +1754,55 @@ fn render_wf_repo_bar(w: &mut SvgWriter, scene: &ConsoleScene, r: Rect, vp: Scen
     w.close();
 }
 
+fn render_wf_app_bar(w: &mut SvgWriter, scene: &ConsoleScene, r: Rect, vp: SceneViewport) {
+    let Some(app) = &scene.app_selector else {
+        return;
+    };
+    draw_wf_box(w, r, vp, 4.0, BG_PANEL, BORDER, 1.0);
+    w.tag("g")
+        .attr("data-control-id", &app.control_id)
+        .attr("role", "group")
+        .attr("aria-label", "Application selector")
+        .open();
+    let inner = r.inset(6.0, 3.0, 6.0, 3.0);
+    let btns_w = if app.select_all.is_some() {
+        (inner.w * 0.52).clamp(110.0, 280.0)
+    } else {
+        (inner.w * 0.40).clamp(96.0, 220.0)
+    }
+    .min((inner.w - 30.0).max(24.0));
+    let label_w = (inner.w - btns_w - 6.0).max(24.0);
+    let summary = app.display_label();
+    draw_wf_text(
+        w,
+        inner.x + 2.0,
+        inner.y + inner.h * 0.5 + 3.5,
+        label_w,
+        10.0,
+        TEXT_PRIMARY,
+        &summary,
+    );
+    let all_btn_storage = app.select_all.as_ref().map(|all_ctrl| {
+        let mut btn = all_ctrl.clone();
+        btn.pressed = Some(app.index.is_none());
+        btn
+    });
+    let mut controls: Vec<&ActionControl> = Vec::with_capacity(3);
+    if let Some(all_btn) = &all_btn_storage {
+        controls.push(all_btn);
+    }
+    controls.push(&app.prev);
+    controls.push(&app.next);
+    render_wf_action_strip(
+        w,
+        Rect::new(inner.x + label_w + 6.0, inner.y, btns_w, inner.h),
+        &controls,
+        "button",
+        vp,
+    );
+    w.close();
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_wf_matrix_cell_text(
     w: &mut SvgWriter,
@@ -2237,40 +2317,38 @@ fn render_wf_sparkline(w: &mut SvgWriter, s: &SparklineCard, r: Rect, vp: SceneV
     };
     let bottom_btn = s.action.is_some() && r.h >= 64.0;
     let btn_w = if s.action.is_some() && !bottom_btn {
-        58.0
+        58.0_f64.min((r.w * 0.38).max(20.0))
     } else {
         0.0
     };
     draw_wf_bold(
         w,
         r.x + 8.0,
-        r.y + 15.0,
+        r.y + 13.5,
         (r.w - btn_w - 16.0).max(8.0),
-        10.5,
+        10.0,
         s.tone.wireframe_fg(),
         &kpi,
     );
     if bottom_btn {
-        if let Some(range) = &s.range_label {
+        let show_range = s.range_label.is_some() && r.h >= 54.0;
+        if let Some(range) = s.range_label.as_ref().filter(|_| show_range) {
             draw_wf_text(
                 w,
                 r.x + 8.0,
-                r.y + 28.0,
+                r.y + 25.5,
                 (r.w - 16.0).max(8.0),
-                9.5,
+                9.0,
                 TEXT_MUTED,
                 range,
             );
         }
-        let plot_top = if s.range_label.is_some() { 32.0 } else { 20.0 };
-        if !s.samples.is_empty() && r.h >= plot_top + 38.0 {
-            let plot = Rect::new(
-                r.x + 8.0,
-                r.y + plot_top,
-                (r.w - 16.0).max(8.0),
-                (r.h - plot_top - 34.0).max(8.0),
-            );
-            let d = sparkline_path(&s.samples, plot.x, plot.y, plot.w, plot.h, 3.0);
+        let plot_top = if show_range { 30.0 } else { 19.0 };
+        let bottom_res = 26.0;
+        let plot_w = (r.w - 16.0).max(0.0);
+        let plot_h = (r.h - plot_top - bottom_res).min(42.0);
+        if !s.samples.is_empty() && plot_w >= 12.0 && plot_h >= 12.0 {
+            let d = sparkline_path(&s.samples, r.x + 8.0, r.y + plot_top, plot_w, plot_h, 3.0);
             if !d.is_empty() {
                 w.tag("path")
                     .attr("d", d)
@@ -2282,12 +2360,12 @@ fn render_wf_sparkline(w: &mut SvgWriter, s: &SparklineCard, r: Rect, vp: SceneV
         }
         if let Some(act) = &s.action {
             let bw = 76.0_f64.min((r.w - 12.0).max(24.0));
-            let bh = 22.0;
+            let bh = 20.0;
             draw_wf_button(
                 w,
                 Rect::new(
                     r.x + (r.w - bw) * 0.5,
-                    (r.bottom() - bh - 6.0).max(r.y + 4.0),
+                    (r.bottom() - bh - 4.0).max(r.y + 4.0),
                     bw,
                     bh,
                 ),
@@ -2297,14 +2375,23 @@ fn render_wf_sparkline(w: &mut SvgWriter, s: &SparklineCard, r: Rect, vp: SceneV
             );
         }
     } else {
-        if !s.samples.is_empty() && r.h >= 28.0 {
-            let plot = Rect::new(
-                r.x + 6.0,
-                r.y + 18.0,
-                (r.w - btn_w - 12.0).max(8.0),
-                (r.h - 22.0).max(6.0),
+        let show_range = s.action.is_none() && s.range_label.is_some() && r.h >= 64.0;
+        if let Some(range) = s.range_label.as_ref().filter(|_| show_range) {
+            draw_wf_text(
+                w,
+                r.x + 8.0,
+                r.y + 25.5,
+                (r.w - 16.0).max(8.0),
+                9.0,
+                TEXT_MUTED,
+                range,
             );
-            let d = sparkline_path(&s.samples, plot.x, plot.y, plot.w, plot.h, 3.0);
+        }
+        let plot_top = if show_range { 30.0 } else { 18.0 };
+        let plot_w = (r.w - btn_w - 12.0).max(0.0);
+        let plot_h = (r.h - plot_top - 4.0).min(42.0);
+        if !s.samples.is_empty() && plot_w >= 12.0 && plot_h >= 12.0 {
+            let d = sparkline_path(&s.samples, r.x + 6.0, r.y + plot_top, plot_w, plot_h, 3.0);
             if !d.is_empty() {
                 w.tag("path")
                     .attr("d", d)
@@ -2321,7 +2408,7 @@ fn render_wf_sparkline(w: &mut SvgWriter, s: &SparklineCard, r: Rect, vp: SceneV
                     (r.right() - btn_w - 4.0).max(r.x),
                     r.y + 4.0,
                     btn_w,
-                    (r.h - 8.0).clamp(10.0, 22.0),
+                    (r.h - 8.0).clamp(10.0, 20.0),
                 ),
                 act,
                 "button",
@@ -2482,7 +2569,14 @@ fn render_wf_section(
             aria_label: Some(sec.aria_label.as_deref().unwrap_or(&sec.title)),
         },
     );
-    let inner = cr.inset(8.0, 22.0, 8.0, 6.0);
+    let inner_full = cr.inset(8.0, 22.0, 8.0, 6.0);
+    let pg_h = if sec.pagination.is_some() { 22.0 } else { 0.0 };
+    let inner = Rect::new(
+        inner_full.x,
+        inner_full.y,
+        inner_full.w,
+        (inner_full.h - pg_h).max(0.0),
+    );
     let n = sec.components.len();
     if n > 0 && inner.h >= 16.0 {
         let gap = 5.0;
@@ -2491,14 +2585,15 @@ fn render_wf_section(
             .iter()
             .all(|c| matches!(c, SceneComponent::SparklineCard(_)));
         if all_sparklines {
-            let grid_cols = if vp.is_phone() || inner.w < 560.0 {
-                1
+            let (grid_cols, _) = if vp.is_phone() || inner.w < 460.0 {
+                (1, n.max(1))
             } else {
-                (((inner.w + gap) / (280.0 + gap)).floor() as usize).clamp(2, 4)
+                responsive_card_grid(inner.w, inner.h, gap)
             };
             let rows = n.div_ceil(grid_cols).max(1);
             let cw = ((inner.w - gap * (grid_cols - 1) as f64) / grid_cols as f64).max(16.0);
-            let ch = ((inner.h - gap * (rows - 1) as f64) / rows as f64).clamp(14.0, 184.0);
+            let ch = ((inner.h - gap * (rows - 1) as f64) / rows as f64)
+                .clamp(14.0, SPARKLINE_CARD_MAX_H);
             for (i, comp) in sec.components.iter().enumerate() {
                 let col = i % grid_cols;
                 let row = i / grid_cols;
@@ -2521,6 +2616,16 @@ fn render_wf_section(
                 render_wf_component(w, comp, comp_r, vp);
             }
         }
+    }
+    if let Some(pg) = &sec.pagination {
+        let pg_y = (cr.bottom() - pg_h - 2.0).max(inner_full.y);
+        let pg_box_h = 18.0_f64.min((cr.bottom() - pg_y).max(0.0));
+        render_wf_pagination(
+            w,
+            Rect::new(inner_full.x, pg_y, inner_full.w, pg_box_h),
+            pg,
+            vp,
+        );
     }
     w.close();
 }
@@ -3028,6 +3133,15 @@ impl SceneRenderer for WireframeSkin {
                 viewport,
             );
             y_cur += rb_h + 6.0;
+        } else if scene.app_selector.is_some() && y_cur + 26.0 < viewport.height {
+            let ab_h = 24.0;
+            render_wf_app_bar(
+                &mut w,
+                scene,
+                Rect::new(pad, y_cur, inner_w, ab_h),
+                viewport,
+            );
+            y_cur += ab_h + 6.0;
         }
 
         for banner in &scene.banners {
@@ -3925,5 +4039,182 @@ mod tests {
                 .unwrap()
         };
         assert!(phone_y("ci-scorecard:1") > phone_y("ci-scorecard:0"));
+    }
+
+    #[test]
+    fn responsive_card_grid_collapses_below_460_and_packs_up_to_six_columns() {
+        assert_eq!(responsive_card_grid(300.0, 400.0, 5.0).0, 1);
+        assert_eq!(responsive_card_grid(459.9, 400.0, 5.0).0, 1);
+        assert_eq!(responsive_card_grid(460.0, 400.0, 5.0).0, 2);
+        assert_eq!(responsive_card_grid(700.0, 400.0, 5.0).0, 3);
+        assert_eq!(responsive_card_grid(960.0, 400.0, 5.0).0, 4);
+        assert_eq!(responsive_card_grid(1200.0, 400.0, 5.0).0, 5);
+        assert_eq!(responsive_card_grid(1500.0, 400.0, 5.0).0, 6);
+        assert_eq!(responsive_card_grid(2560.0, 400.0, 5.0).0, 6);
+        assert_eq!(responsive_card_grid(f64::NAN, -10.0, -2.0), (1, 1));
+    }
+
+    #[test]
+    fn wireframe_app_bar_renders_ab_deploy_and_observability_modes_without_overflow() {
+        use crate::scene::ApplicationSelector;
+
+        let mut ab_scene = ConsoleScene::new("ab_deploy", "A|B Deploy");
+        ab_scene.app_selector = Some(ApplicationSelector {
+            control_id: "app-selector".into(),
+            label: "mu-ci-controller".into(),
+            index: Some(1),
+            total: 3,
+            prev: ActionControl::new("app-prev", "Prev Application", "prev-app"),
+            next: ActionControl::new("app-next", "Next Application", "next-app"),
+            select_all: None,
+        });
+        let ab_svg = WireframeSkin.render_scene(&ab_scene, SceneViewport::DESKTOP);
+        assert_svg_strictly_bounded(&ab_svg, SceneViewport::DESKTOP);
+        assert!(ab_svg.contains(r#"data-control-id="app-selector""#));
+        assert!(ab_svg.contains(r#"aria-label="Application selector""#));
+        assert!(ab_svg.contains("mu-ci-controller (2/3)"));
+        assert!(ab_svg.contains(r#"data-control-id="app-prev""#));
+        assert!(ab_svg.contains(r#"data-control-id="app-next""#));
+        assert!(!ab_svg.contains("All Applications"));
+
+        let mut obs_scene = ConsoleScene::new("observability", "Observability");
+        obs_scene.app_selector = Some(ApplicationSelector {
+            control_id: "app-selector".into(),
+            label: "mu-console".into(),
+            index: None,
+            total: 4,
+            prev: ActionControl::new("app-prev", "Prev Application", "prev-app"),
+            next: ActionControl::new("app-next", "Next Application", "next-app"),
+            select_all: Some(ActionControl::new(
+                "app-all",
+                "All Applications",
+                "select-all-apps",
+            )),
+        });
+        let viewports: &[SceneViewport] = if cfg!(miri) {
+            &[SceneViewport::DESKTOP, SceneViewport::PHONE]
+        } else {
+            &[
+                SceneViewport::new(320.0, 568.0),
+                SceneViewport::PHONE,
+                SceneViewport::COMPACT_LANDSCAPE,
+                SceneViewport::DESKTOP,
+            ]
+        };
+        for &vp in viewports {
+            let svg = WireframeSkin.render_scene(&obs_scene, vp);
+            assert_svg_strictly_bounded(&svg, vp);
+            assert!(svg.contains(r#"data-control-id="app-all""#));
+            assert!(svg.contains(r#"aria-pressed="true""#));
+        }
+
+        if let Some(sel) = &mut obs_scene.app_selector {
+            sel.index = Some(0);
+        }
+        let one_svg = WireframeSkin.render_scene(&obs_scene, SceneViewport::DESKTOP);
+        assert_svg_strictly_bounded(&one_svg, SceneViewport::DESKTOP);
+        assert!(one_svg.contains(r#"aria-pressed="false""#));
+        assert!(one_svg.contains("mu-console (1/4)"));
+    }
+
+    #[test]
+    fn wireframe_sparkline_caps_card_height_renders_pagination_and_bounds_all_viewports() {
+        let make_card = |idx: usize| {
+            SceneComponent::SparklineCard(SparklineCard {
+                id: format!("ci-scorecard:{idx}"),
+                title: format!("LMA1980/repo-{idx}"),
+                metric_value: "95%".into(),
+                unit: None,
+                delta_label: Some("cov 32.8% · 0 ok".into()),
+                tone: SemanticTone::Pass,
+                samples: vec![60.0, 75.0, 82.0, 95.0],
+                range_label: Some("main".into()),
+                action: Some(ActionControl::new(
+                    format!("repo-select:{idx}"),
+                    "Select",
+                    format!("repo-select:{idx}"),
+                )),
+            })
+        };
+
+        let mut scene = ConsoleScene::new("ci", "CI");
+        scene.sections = vec![SceneSection::new("sec-ci-scorecards", "CI Scorecards")
+            .with_components((0..6).map(make_card).collect())
+            .with_pagination(Pagination {
+                current_page: 1,
+                total_pages: 3,
+                total_items: Some(15),
+                prev: ActionControl::new("pg-prev", "Prev", "page-prev"),
+                next: ActionControl::new("pg-next", "Next", "page-next"),
+            })];
+
+        let viewports: &[SceneViewport] = if cfg!(miri) {
+            &[SceneViewport::new(320.0, 568.0), SceneViewport::DESKTOP]
+        } else {
+            &[
+                SceneViewport::new(320.0, 568.0),
+                SceneViewport::PHONE,
+                SceneViewport::new(490.0, 720.0),
+                SceneViewport::COMPACT_LANDSCAPE,
+                SceneViewport::TABLET,
+                SceneViewport::DESKTOP,
+                SceneViewport::new(2560.0, 1440.0),
+            ]
+        };
+
+        for &vp in viewports {
+            let svg = WireframeSkin.render_scene(&scene, vp);
+            assert_svg_strictly_bounded(&svg, vp);
+            assert!(svg.contains("p1/3"), "missing pagination label for {vp:?}");
+            assert!(svg.contains(r#"data-control-id="pg-prev""#));
+            assert!(svg.contains(r#"data-control-id="pg-next""#));
+
+            let doc = roxmltree::Document::parse(&svg).expect("valid SVG");
+            for idx in 0..6 {
+                let cid = format!("ci-scorecard:{idx}");
+                let card_g = doc
+                    .descendants()
+                    .find(|n| n.attribute("data-component-id") == Some(cid.as_str()))
+                    .expect("card group");
+                let rect = card_g
+                    .children()
+                    .find(|n| n.has_tag_name("rect"))
+                    .expect("card rect");
+                let h: f64 = rect.attribute("height").unwrap().parse().unwrap();
+                assert!(
+                    h <= SPARKLINE_CARD_MAX_H + 0.01,
+                    "card {cid} height {h} exceeds cap {SPARKLINE_CARD_MAX_H} at {vp:?}"
+                );
+            }
+        }
+
+        // Verify 6 columns on 2560px (all 6 cards share row 0) when not running under Miri.
+        if !cfg!(miri) {
+            let wide_svg = WireframeSkin.render_scene(&scene, SceneViewport::new(2560.0, 1440.0));
+            let wide_doc = roxmltree::Document::parse(&wide_svg).expect("valid wide SVG");
+            let ys: Vec<f64> = (0..6)
+                .map(|idx| {
+                    let cid = format!("ci-scorecard:{idx}");
+                    let card_g = wide_doc
+                        .descendants()
+                        .find(|n| n.attribute("data-component-id") == Some(cid.as_str()))
+                        .unwrap();
+                    card_g
+                        .children()
+                        .find(|n| n.has_tag_name("rect"))
+                        .unwrap()
+                        .attribute("y")
+                        .unwrap()
+                        .parse()
+                        .unwrap()
+                })
+                .collect();
+            for y in &ys[1..] {
+                assert!(
+                    (y - ys[0]).abs() < 1e-6,
+                    "all 6 cards should fit on row 0 at 2560px: {ys:?}"
+                );
+            }
+        }
     }
 }

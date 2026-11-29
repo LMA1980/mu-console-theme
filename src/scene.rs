@@ -328,6 +328,32 @@ pub struct RepoSelector {
     pub next_inner: ActionControl,
 }
 
+/// Single-level application selector descriptor (mutually exclusive with [`RepoSelector`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApplicationSelector {
+    pub control_id: String,
+    pub label: String,
+    pub index: Option<usize>,
+    pub total: usize,
+    pub prev: ActionControl,
+    pub next: ActionControl,
+    pub select_all: Option<ActionControl>,
+}
+
+impl ApplicationSelector {
+    /// Format the human-readable display label for the current selection state.
+    #[must_use]
+    pub fn display_label(&self) -> String {
+        match (self.index, self.select_all.is_some()) {
+            (None, true) => "All Applications".to_string(),
+            (Some(idx), _) if self.total > 0 => {
+                format!("{} ({}/{})", self.label, idx + 1, self.total)
+            }
+            _ => self.label.clone(),
+        }
+    }
+}
+
 /// Compact status lamp indicator in the shell bar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusLamp {
@@ -369,6 +395,7 @@ pub struct ConsoleScene {
     pub area_tabs: Vec<NavTab>,
     pub subviews: Vec<SubViewTab>,
     pub repo_selector: Option<RepoSelector>,
+    pub app_selector: Option<ApplicationSelector>,
     pub font_toggle: Option<ActionControl>,
     pub status_lamps: Vec<StatusLamp>,
     pub header_actions: Vec<ActionControl>,
@@ -388,6 +415,7 @@ impl ConsoleScene {
             area_tabs: Vec::new(),
             subviews: Vec::new(),
             repo_selector: None,
+            app_selector: None,
             font_toggle: None,
             status_lamps: Vec::new(),
             header_actions: Vec::new(),
@@ -407,6 +435,7 @@ pub struct SceneSection {
     pub tone: SemanticTone,
     pub aria_label: Option<String>,
     pub components: Vec<SceneComponent>,
+    pub pagination: Option<Pagination>,
 }
 
 impl SceneSection {
@@ -419,6 +448,7 @@ impl SceneSection {
             tone: SemanticTone::Neutral,
             aria_label: None,
             components: Vec::new(),
+            pagination: None,
         }
     }
 
@@ -431,6 +461,12 @@ impl SceneSection {
     #[must_use]
     pub fn with_components(mut self, components: Vec<SceneComponent>) -> Self {
         self.components = components;
+        self
+    }
+
+    #[must_use]
+    pub fn with_pagination(mut self, pagination: Pagination) -> Self {
+        self.pagination = Some(pagination);
         self
     }
 }
