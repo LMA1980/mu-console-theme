@@ -376,6 +376,24 @@ impl HtmlCoreSkin {
                 ));
             self.write_action_button(w, &repo.next_inner, "mu-btn mu-btn-compact");
             w.close();
+        } else if let Some(app) = &scene.app_selector {
+            w.tag("div")
+                .attr("class", "mu-app-selector")
+                .attr("role", "group")
+                .attr("aria-label", "Application selector")
+                .attr("data-control-id", &app.control_id)
+                .open();
+            if let Some(all_ctrl) = &app.select_all {
+                let mut all_btn = all_ctrl.clone();
+                all_btn.pressed = Some(app.index.is_none());
+                self.write_action_button(w, &all_btn, "mu-btn mu-btn-compact");
+            }
+            self.write_action_button(w, &app.prev, "mu-btn mu-btn-compact");
+            w.tag("span")
+                .attr("class", "mu-app-label")
+                .text(&app.display_label());
+            self.write_action_button(w, &app.next, "mu-btn mu-btn-compact");
+            w.close();
         }
 
         if !scene.status_lamps.is_empty() {
@@ -472,13 +490,16 @@ impl HtmlCoreSkin {
 
     fn write_section(&self, w: &mut HtmlWriter, section: &SceneSection) {
         let label = section.aria_label.as_deref().unwrap_or(&section.title);
+        let full_width = section.id.starts_with("sec-dash-")
+            || section.id == "sec-ci-scorecards"
+            || section
+                .components
+                .iter()
+                .any(|c| matches!(c, SceneComponent::SparklineCard(_)));
         w.tag("section")
             .attr("class", "mu-section")
             .attr("data-section-id", &section.id)
-            .attr_opt(
-                "data-full-width",
-                section.id.starts_with("sec-dash-").then_some("true"),
-            )
+            .attr_opt("data-full-width", full_width.then_some("true"))
             .attr("data-tone", section.tone.as_str())
             .attr("aria-label", label)
             .open();
@@ -504,6 +525,9 @@ impl HtmlCoreSkin {
         }
         if in_sparkline_grid {
             w.close();
+        }
+        if let Some(pg) = &section.pagination {
+            self.write_pagination(w, pg);
         }
 
         w.close();
@@ -912,6 +936,7 @@ impl HtmlCoreSkin {
             svg.tag("svg")
                 .attr("class", "mu-sparkline-svg")
                 .attr("viewBox", "0 0 160 40")
+                .attr("preserveAspectRatio", "none")
                 .attr("role", "img")
                 .attr("aria-label", format!("{} trend sparkline", card.title))
                 .open();
@@ -928,11 +953,15 @@ impl HtmlCoreSkin {
             }
         }
 
-        if let Some(range) = &card.range_label {
-            w.tag("p").attr("class", "mu-sparkline-range").text(range);
-        }
-        if let Some(act) = &card.action {
-            self.write_action_button(w, act, "mu-btn mu-btn-compact mu-sparkline-action");
+        if card.range_label.is_some() || card.action.is_some() {
+            w.tag("div").attr("class", "mu-sparkline-footer").open();
+            if let Some(range) = &card.range_label {
+                w.tag("p").attr("class", "mu-sparkline-range").text(range);
+            }
+            if let Some(act) = &card.action {
+                self.write_action_button(w, act, "mu-btn mu-btn-compact mu-sparkline-action");
+            }
+            w.close();
         }
         w.close();
     }
@@ -1385,12 +1414,12 @@ fn tone_hex(tone: SemanticTone) -> &'static str {
 pub(crate) mod tests {
     use super::*;
     use crate::scene::{
-        GateChecklist, GateItem, InviteCreatedOnceDialog, KeyValueEntry, KeyValueList, LogEntry,
-        LogViewer, MatrixCell, NavTab, PasskeyEnrollmentDialog, PlatformPanel, RepoSelector,
-        RiskConfirmDialog, RoleBadge, SceneBanner, SceneComponent, SceneSection, SessionRoleOption,
-        SessionRolesDialog, SparklineCard, StatusLamp, StatusMatrix, SubViewTab, TableCell,
-        TableColumn, TableGrid, TableRow, TrainwayCheckpoint, TrainwayGraph, TrainwayTrack,
-        UserProfileDialog,
+        ApplicationSelector, GateChecklist, GateItem, InviteCreatedOnceDialog, KeyValueEntry,
+        KeyValueList, LogEntry, LogViewer, MatrixCell, NavTab, PasskeyEnrollmentDialog,
+        PlatformPanel, RepoSelector, RiskConfirmDialog, RoleBadge, SceneBanner, SceneComponent,
+        SceneSection, SessionRoleOption, SessionRolesDialog, SparklineCard, StatusLamp,
+        StatusMatrix, SubViewTab, TableCell, TableColumn, TableGrid, TableRow, TrainwayCheckpoint,
+        TrainwayGraph, TrainwayTrack, UserProfileDialog,
     };
 
     #[test]
@@ -2042,6 +2071,10 @@ pub(crate) mod tests {
         ];
 
         let html = HtmlCoreSkin.render_scene(&scene, SceneViewport::DESKTOP);
+        assert!(html.contains(r#"data-section-id="sec-ci-scorecards" data-full-width="true""#));
+        assert!(html.contains(r#"data-section-id="sec-mixed" data-full-width="true""#));
+        assert!(html.contains(r#"preserveAspectRatio="none""#));
+        assert!(html.contains(r#"<div class="mu-sparkline-footer"><p class="mu-sparkline-range">main</p><button type="button" class="mu-btn mu-btn-compact mu-sparkline-action" data-control-id="repo-select:0""#));
         assert_eq!(
             html.matches(r#"<div class="mu-sparkline-grid">"#).count(),
             2
@@ -2059,5 +2092,91 @@ pub(crate) mod tests {
             .find(r#"</div><div class="mu-card mu-kv-list""#)
             .expect("grid closed before kv list");
         assert!(close_grid_pos < kv_pos);
+    }
+
+    #[test]
+    fn html_app_selector_renders_ab_deploy_and_observability_modes() {
+        let mut ab_scene = ConsoleScene::new("ab_deploy", "A|B Deploy");
+        ab_scene.app_selector = Some(ApplicationSelector {
+            control_id: "app-selector".into(),
+            label: "mu-ci-controller".into(),
+            index: Some(0),
+            total: 3,
+            prev: ActionControl::new("app-prev", "Prev Application", "prev-app"),
+            next: ActionControl::new("app-next", "Next Application", "next-app"),
+            select_all: None,
+        });
+        let ab_html = HtmlCoreSkin.render_scene(&ab_scene, SceneViewport::DESKTOP);
+        assert!(ab_html.contains(r#"class="mu-app-selector" role="group" aria-label="Application selector" data-control-id="app-selector""#));
+        assert!(ab_html.contains("mu-ci-controller (1/3)"));
+        assert!(ab_html.contains(r#"data-control-id="app-prev""#));
+        assert!(ab_html.contains(r#"data-control-id="app-next""#));
+        assert!(!ab_html.contains("All Applications"));
+        assert!(!ab_html.contains("mu-repo-selector"));
+
+        let mut empty_ab = ab_scene.clone();
+        if let Some(sel) = &mut empty_ab.app_selector {
+            sel.index = None;
+            sel.total = 0;
+            sel.label = "No Applications".into();
+        }
+        let empty_html = HtmlCoreSkin.render_scene(&empty_ab, SceneViewport::DESKTOP);
+        assert!(empty_html.contains(r#"<span class="mu-app-label">No Applications</span>"#));
+
+        let mut obs_all = ConsoleScene::new("observability", "Observability");
+        obs_all.app_selector = Some(ApplicationSelector {
+            control_id: "app-selector".into(),
+            label: "mu-console".into(),
+            index: None,
+            total: 4,
+            prev: ActionControl::new("app-prev", "Prev Application", "prev-app"),
+            next: ActionControl::new("app-next", "Next Application", "next-app"),
+            select_all: Some(ActionControl::new(
+                "app-all",
+                "All Applications",
+                "select-all-apps",
+            )),
+        });
+        let obs_all_html = HtmlCoreSkin.render_scene(&obs_all, SceneViewport::PHONE);
+        assert!(obs_all_html.contains(r#"data-control-id="app-all""#));
+        assert!(obs_all_html.contains(r#"aria-pressed="true""#));
+        assert!(obs_all_html.contains(r#"<span class="mu-app-label">All Applications</span>"#));
+
+        let mut obs_one = obs_all.clone();
+        if let Some(sel) = &mut obs_one.app_selector {
+            sel.index = Some(2);
+        }
+        let obs_one_html = HtmlCoreSkin.render_scene(&obs_one, SceneViewport::DESKTOP);
+        assert!(obs_one_html.contains(r#"aria-pressed="false""#));
+        assert!(obs_one_html.contains(r#"<span class="mu-app-label">mu-console (3/4)</span>"#));
+    }
+
+    #[test]
+    fn html_section_pagination_renders_for_sparkline_grid() {
+        let mut scene = ConsoleScene::new("ci", "CI");
+        scene.sections = vec![SceneSection::new("sec-ci-scorecards", "CI Scorecards")
+            .with_component(SceneComponent::SparklineCard(SparklineCard {
+                id: "ci-scorecard:0".into(),
+                title: "LMA1980/repo-0".into(),
+                metric_value: "95%".into(),
+                unit: None,
+                delta_label: None,
+                tone: SemanticTone::Pass,
+                samples: vec![60.0, 95.0],
+                range_label: Some("main".into()),
+                action: None,
+            }))
+            .with_pagination(Pagination {
+                current_page: 2,
+                total_pages: 4,
+                total_items: Some(20),
+                prev: ActionControl::new("pg-prev", "Prev Page", "page-prev"),
+                next: ActionControl::new("pg-next", "Next Page", "page-next"),
+            })];
+        let html = HtmlCoreSkin.render_scene(&scene, SceneViewport::DESKTOP);
+        assert!(html.contains(r#"<nav class="mu-pagination" aria-label="Pagination">"#));
+        assert!(html.contains("Page 2/4 (20 total)"));
+        assert!(html.contains(r#"data-control-id="pg-prev""#));
+        assert!(html.contains(r#"data-control-id="pg-next""#));
     }
 }
