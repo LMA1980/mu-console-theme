@@ -2151,49 +2151,93 @@ fn render_wf_log_viewer(w: &mut SvgWriter, l: &LogViewer, r: Rect, vp: SceneView
 fn render_wf_trainway(w: &mut SvgWriter, g: &TrainwayGraph, r: Rect, vp: SceneViewport) {
     w.tag("g").attr("data-component-id", &g.id).open();
     draw_wf_box(w, r, vp, 4.0, BG_SCREEN, BORDER, 1.0);
+
+    let scope_n = g.scope_controls.len();
+    let scope_btn_w = if scope_n == 0 {
+        0.0
+    } else {
+        ((r.w * 0.48) / scope_n as f64).clamp(44.0, 96.0)
+    };
+    let scope_total_w = if scope_n == 0 {
+        0.0
+    } else {
+        scope_n as f64 * (scope_btn_w + 4.0)
+    };
+    let title_w = (r.w - 16.0 - scope_total_w).max(24.0);
     draw_wf_bold(
         w,
         r.x + 8.0,
         r.y + 14.0,
-        r.w - 16.0,
+        title_w,
         10.5,
         TEXT_MUTED,
         &g.title,
     );
 
-    let plot = r.inset(6.0, 20.0, 6.0, 4.0);
-    let act_w = (plot.w * 0.25).clamp(44.0, 82.0);
-    let track_box = Rect::new(plot.x, plot.y, (plot.w - act_w - 4.0).max(16.0), plot.h);
-    let mut stations: Vec<&str> = g.stations.iter().map(String::as_str).collect();
-    if stations.is_empty() {
-        stations.push("run");
+    for (i, ctrl) in g.scope_controls.iter().enumerate() {
+        let bx = (r.right() - 6.0 - (scope_n - i) as f64 * (scope_btn_w + 4.0) + 4.0)
+            .clamp(r.x + 4.0, (r.right() - 10.0).max(r.x + 4.0));
+        let bw = scope_btn_w.min((r.right() - bx - 4.0).max(4.0));
+        let btn_r = Rect::new(bx, (r.y + 2.0).min(vp.height - 4.0), bw, 15.0);
+        draw_wf_button(w, btn_r, ctrl, "button", vp);
     }
-    let signal_storage: Vec<Vec<(u32, SignalGlyph, SemanticTone)>> = g
-        .tracks
-        .iter()
-        .map(|tr| {
-            tr.checkpoints
-                .iter()
-                .map(|c| (c.stage_index, c.signal, c.tone))
-                .collect()
-        })
-        .collect();
-    let legacy_tracks: Vec<ScreenTrack<'_>> = g
-        .tracks
-        .iter()
-        .enumerate()
-        .map(|(i, tr)| ScreenTrack {
-            ref_name: &tr.ref_name,
-            lane: tr.lane,
-            fork_stage: tr.fork_stage,
-            dashed: tr.dashed,
-            fading: tr.fading,
-            signals: &signal_storage[i],
-            node_tag: tr.node_tag.as_deref(),
-            node_lost: tr.node_lost,
-        })
-        .collect();
-    draw_tracks_compact(w, track_box, &stations, &legacy_tracks);
+
+    let plot = r.inset(6.0, 22.0, 6.0, 4.0);
+    let act_w = (plot.w * 0.22).clamp(44.0, 80.0);
+    let track_box = Rect::new(plot.x, plot.y, (plot.w - act_w - 4.0).max(16.0), plot.h);
+
+    let (hist_h, matrix_box) = if !g.histogram.is_empty() && track_box.h >= 44.0 {
+        let hh = 14.0;
+        (
+            hh,
+            Rect::new(
+                track_box.x,
+                track_box.y + hh + 4.0,
+                track_box.w,
+                (track_box.h - hh - 4.0).max(10.0),
+            ),
+        )
+    } else {
+        (0.0, track_box)
+    };
+
+    if hist_h > 0.0 {
+        let hist_r = Rect::new(track_box.x, track_box.y, track_box.w, hist_h);
+        let max_total = g
+            .histogram
+            .iter()
+            .map(|b| b.passed + b.running + b.failed)
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        let slot_w = hist_r.w / g.histogram.len().max(1) as f64;
+        let bar_w = (slot_w * 0.65).clamp(2.0, 18.0);
+        for (i, b) in g.histogram.iter().enumerate() {
+            let bx = hist_r.x + i as f64 * slot_w + (slot_w - bar_w) * 0.5;
+            let mut cur_y = hist_r.bottom();
+            for (cnt, fill) in [
+                (b.passed, COLOR_PASS),
+                (b.running, COLOR_WARN),
+                (b.failed, COLOR_FAIL),
+            ] {
+                if cnt > 0 {
+                    let h = ((f64::from(cnt) / f64::from(max_total)) * hist_r.h).max(1.5);
+                    let ry = (cur_y - h).max(hist_r.y);
+                    let cr = clamp_rect(Rect::new(bx, ry, bar_w, (cur_y - ry).max(1.0)), vp);
+                    w.tag("rect")
+                        .attr("x", cr.x)
+                        .attr("y", cr.y)
+                        .attr("width", cr.w)
+                        .attr("height", cr.h)
+                        .attr("fill", fill)
+                        .end();
+                    cur_y = ry;
+                }
+            }
+        }
+    }
+
+    draw_wf_3d_matrix(w, g, matrix_box);
 
     let track_actions: Vec<&ActionControl> = g
         .tracks
@@ -2201,21 +2245,114 @@ fn render_wf_trainway(w: &mut SvgWriter, g: &TrainwayGraph, r: Rect, vp: SceneVi
         .filter_map(|tr| tr.action.as_ref())
         .collect();
     if !track_actions.is_empty() {
-        let th = (plot.h / track_actions.len() as f64).clamp(12.0, 22.0);
+        let th = (plot.h / track_actions.len() as f64).clamp(10.0, 22.0);
         for (i, act) in track_actions.iter().enumerate() {
-            let ay = plot.y + i as f64 * th;
-            if ay + 10.0 <= plot.bottom() {
-                draw_wf_button(
-                    w,
-                    Rect::new(plot.right() - act_w, ay, act_w, (th - 2.0).max(10.0)),
-                    act,
-                    "button",
-                    vp,
-                );
-            }
+            let ay = (plot.y + i as f64 * th).min((plot.bottom() - 10.0).max(plot.y));
+            let ah = (th - 2.0).clamp(8.0, (plot.bottom() - ay).max(8.0));
+            draw_wf_button(
+                w,
+                Rect::new(plot.right() - act_w, ay, act_w, ah),
+                act,
+                "button",
+                vp,
+            );
         }
     }
     w.close();
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn draw_wf_3d_matrix(w: &mut SvgWriter, g: &TrainwayGraph, r: Rect) {
+    if r.w < 12.0 || r.h < 10.0 {
+        return;
+    }
+    let n_st = g.stations.len().max(1);
+    let n_nodes = g.nodes.len().max(1);
+    let max_z = g.tracks.iter().map(|t| t.z_index).max().unwrap_or(0);
+    let z_dx = if max_z == 0 {
+        0.0
+    } else {
+        (r.w * 0.14 / f64::from(max_z)).clamp(3.0, 12.0)
+    };
+    let z_dy = if max_z == 0 {
+        0.0
+    } else {
+        (r.h * 0.25 / f64::from(max_z)).clamp(2.0, 8.0)
+    };
+    let left = r.x + 8.0;
+    let right = (r.right() - 8.0 - f64::from(max_z) * z_dx).max(left + 8.0);
+    let top = (r.y + 6.0 + f64::from(max_z) * z_dy).min(r.bottom() - 6.0);
+    let bottom = (r.bottom() - 6.0).max(top + 4.0);
+    let step_span = (right - left) / n_st.saturating_sub(1).max(1) as f64;
+    let node_span = (bottom - top) / n_nodes.saturating_sub(1).max(1) as f64;
+
+    let proj = |si: usize, ni: usize, z: u32| -> (f64, f64) {
+        let cs = si.min(n_st.saturating_sub(1));
+        let cn = ni.min(n_nodes.saturating_sub(1));
+        let x = (left + cs as f64 * step_span + f64::from(z) * z_dx)
+            .clamp(r.x + 3.0, (r.right() - 3.0).max(r.x + 3.0));
+        let y = (top + cn as f64 * node_span - f64::from(z) * z_dy)
+            .clamp(r.y + 3.0, (r.bottom() - 3.0).max(r.y + 3.0));
+        (x, y)
+    };
+
+    let mut ordered: Vec<&crate::scene::TrainwayTrack> = g.tracks.iter().collect();
+    ordered.sort_by(|a, b| b.z_index.cmp(&a.z_index).then_with(|| a.lane.cmp(&b.lane)));
+    for tr in ordered {
+        let stroke = if tr.node_lost {
+            COLOR_FAIL
+        } else {
+            crate::html::z_trace_color(tr.z_index, tr.is_main)
+        };
+        let z = tr.z_index;
+        let mut pts: Vec<(f64, f64)> = tr
+            .checkpoints
+            .iter()
+            .map(|cp| {
+                proj(
+                    usize::try_from(cp.stage_index).unwrap_or(0),
+                    usize::try_from(cp.node_index.unwrap_or(0)).unwrap_or(0),
+                    z,
+                )
+            })
+            .collect();
+        if pts.is_empty() {
+            pts.push(proj(0, 0, z));
+            pts.push(proj(n_st.saturating_sub(1), 0, z));
+        }
+        if !tr.is_main {
+            let (fx, fy) = proj(usize::try_from(tr.fork_stage).unwrap_or(0), 0, 0);
+            let (tx, ty) = pts[0];
+            let fork_d = PathData::new()
+                .m(fx, fy)
+                .q((fx + tx) * 0.5, fy, tx, ty)
+                .build();
+            w.tag("path")
+                .attr("d", fork_d)
+                .attr("fill", "none")
+                .attr("stroke", stroke)
+                .attr("stroke-dasharray", "3 2")
+                .attr("stroke-width", 1.1)
+                .end();
+        }
+        if pts.len() >= 2 {
+            let mut d = PathData::new().m(pts[0].0, pts[0].1);
+            for &(px, py) in &pts[1..] {
+                d = d.l(px, py);
+            }
+            w.tag("path")
+                .attr("d", d.build())
+                .attr("fill", "none")
+                .attr("stroke", stroke)
+                .attr("stroke-width", if tr.is_main { 1.8 } else { 1.3 })
+                .attr_opt("stroke-dasharray", tr.dashed.then_some("4 3"))
+                .attr("data-track-ref", &tr.ref_name)
+                .end();
+        }
+        for (cp, &(cx, cy)) in tr.checkpoints.iter().zip(&pts) {
+            render_signal_shape(w, cx, cy, cp.signal, cp.tone);
+        }
+    }
 }
 
 #[allow(clippy::cast_precision_loss)]

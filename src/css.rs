@@ -117,6 +117,26 @@ pub fn tokens_css() -> String {
     s.push_str(".mu-card-bar,.mu-section-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}\n");
     s.push_str(".mu-card-title,.mu-dialog-title,.mu-section-header h2{margin:0;font-size:14px}\n");
     s.push_str(".mu-trainway-svg{width:100%;height:auto;display:block;max-width:100%}\n");
+    s.push_str(".mu-trainway-histogram{display:flex;flex-direction:column;gap:4px;padding:8px 10px;background:var(--bg-panel);border:1px solid var(--border-wireframe);border-radius:4px}\n");
+    s.push_str(".mu-hist-caption{margin:0;font-size:12px;color:var(--text-muted)}\n");
+    s.push_str(".mu-hist-svg{width:100%;height:58px;display:block;max-width:100%}\n");
+    s.push_str(".mu-trainway-track{display:flex;flex-direction:column;gap:8px;padding:10px 12px;background:var(--bg-panel);border:1px solid var(--border-wireframe);border-radius:4px}\n");
+    s.push_str(
+        ".mu-trainway-track[data-selected=\"true\"]{border-color:var(--accent-neon-cyan)}\n",
+    );
+    s.push_str(".mu-trainway-track[data-live=\"false\"]{opacity:0.78}\n");
+    s.push_str(
+        ".mu-track-meta,.mu-track-steps{display:flex;flex-wrap:wrap;align-items:center;gap:8px}\n",
+    );
+    s.push_str(".mu-track-meta .mu-btn{margin-left:auto}\n");
+    s.push_str(".mu-z-badge,.mu-pr-badge,.mu-checkpoint{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border:1px solid var(--border-wireframe);border-radius:4px;font-size:12px;background:var(--bg-screen)}\n");
+    s.push_str(".mu-z-badge{font-weight:700}\n");
+    s.push_str(".mu-pr-badge[data-tone=\"pass\"],.mu-checkpoint[data-tone=\"pass\"]{border-color:var(--status-pass);color:var(--status-pass)}\n");
+    s.push_str(".mu-pr-badge[data-tone=\"warn\"],.mu-checkpoint[data-tone=\"warn\"]{border-color:var(--status-warn);color:var(--status-warn)}\n");
+    s.push_str(".mu-pr-badge[data-tone=\"fail\"],.mu-checkpoint[data-tone=\"fail\"]{border-color:var(--status-fail);color:var(--status-fail)}\n");
+    s.push_str(".mu-pr-badge[data-tone=\"info\"],.mu-checkpoint[data-tone=\"info\"]{border-color:var(--status-info);color:var(--status-info)}\n");
+    s.push_str(".mu-cp-dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:0 0 auto}\n");
+    s.push_str(".mu-node-tag{font-size:12px;color:var(--text-muted)}\n");
     s.push_str(
         ".mu-sparkline-svg{width:100%;height:40px;max-height:44px;display:block;max-width:100%}\n",
     );
