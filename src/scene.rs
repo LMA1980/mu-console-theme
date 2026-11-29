@@ -568,22 +568,52 @@ pub struct LogEntry {
     pub action: Option<ActionControl>,
 }
 
-/// Pipeline trainway diagram across CI/CD station columns.
+/// One vertical bar in the Trainway upstream push cadence histogram.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrainwayHistogramBar {
+    pub label: String,
+    pub passed: u32,
+    pub running: u32,
+    pub failed: u32,
+    pub is_live_branch: bool,
+}
+
+/// Pull-request badge and merge connector metadata for a [`TrainwayTrack`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrainwayPrBadge {
+    pub label: String,
+    pub tone: SemanticTone,
+    pub merged_into_main: bool,
+    pub open_toward_main: bool,
+}
+
+/// Pipeline trainway diagram across CI/CD steps (X), worker nodes (Y), and branches (Z).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrainwayGraph {
     pub id: String,
     pub title: String,
     pub stations: Vec<String>,
+    pub nodes: Vec<String>,
     pub tracks: Vec<TrainwayTrack>,
+    pub scope_controls: Vec<ActionControl>,
+    pub histogram: Vec<TrainwayHistogramBar>,
+    pub histogram_caption: Option<String>,
+    pub selected_track_id: Option<String>,
 }
 
-/// One branch/PR railway line in [`TrainwayGraph`].
+/// One branch/PR Z-slice trace in [`TrainwayGraph`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrainwayTrack {
     pub id: String,
     pub ref_name: String,
     pub lane: u32,
+    pub z_index: u32,
     pub fork_stage: u32,
+    pub is_main: bool,
+    pub is_live: bool,
+    pub push_count: u32,
+    pub commit_short: Option<String>,
+    pub pr_badge: Option<TrainwayPrBadge>,
     pub dashed: bool,
     pub fading: bool,
     pub checkpoints: Vec<TrainwayCheckpoint>,
@@ -592,11 +622,13 @@ pub struct TrainwayTrack {
     pub action: Option<ActionControl>,
 }
 
-/// Stage checkpoint along a [`TrainwayTrack`].
+/// Stage checkpoint along a [`TrainwayTrack`] mapped onto `(step_x, node_y, branch_z)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrainwayCheckpoint {
     pub stage_index: u32,
     pub stage_name: String,
+    pub node_index: Option<u32>,
+    pub node_label: Option<String>,
     pub signal: SignalGlyph,
     pub tone: SemanticTone,
     pub label: Option<String>,
