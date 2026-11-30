@@ -47,11 +47,51 @@ tasks:
     timeout_seconds: 1800
     sandbox_profile: "default_ci"
 
-  miri-task:
+  miri-core-task:
     tool: "cargo-miri"
-    args: ["test", "--lib"]
+    args: ["test", "--lib", "--", "css::tests::", "glyphs::tests::", "html::tests::", "instruments::switch::tests::", "metrics::tests::", "scene::tests::", "svg::tests::", "tokens::tests::"]
     env:
-      CARGO_TARGET_DIR: "target"
+      CARGO_TARGET_DIR: "target/miri-core"
+      TMPDIR: "/var/lib/action-runner/.cache"
+      MIRIFLAGS: "-Zmiri-disable-isolation"
+    timeout_seconds: 1800
+    sandbox_profile: "default_ci"
+
+  miri-wireframe-a-task:
+    tool: "cargo-miri"
+    args: ["test", "--lib", "--", "wireframe::tests::c2_", "wireframe::tests::responsive_", "wireframe::tests::wireframe_app_bar", "wireframe::tests::wireframe_dashboard", "wireframe::tests::wireframe_dialogs", "wireframe::tests::wireframe_matrix_cards", "wireframe::tests::wireframe_pressed", "wireframe::tests::wireframe_role_dialogs", "wireframe::tests::wireframe_skin"]
+    env:
+      CARGO_TARGET_DIR: "target/miri-wireframe-a"
+      TMPDIR: "/var/lib/action-runner/.cache"
+      MIRIFLAGS: "-Zmiri-disable-isolation"
+    timeout_seconds: 1800
+    sandbox_profile: "default_ci"
+
+  miri-wireframe-b-task:
+    tool: "cargo-miri"
+    args: ["test", "--lib", "--", "wireframe::tests::wireframe_sparkline", "wireframe::tests::wireframe_trainway"]
+    env:
+      CARGO_TARGET_DIR: "target/miri-wireframe-b"
+      TMPDIR: "/var/lib/action-runner/.cache"
+      MIRIFLAGS: "-Zmiri-disable-isolation"
+    timeout_seconds: 1800
+    sandbox_profile: "default_ci"
+
+  miri-parity-task:
+    tool: "cargo-miri"
+    args: ["test", "--lib", "--", "wireframe::tests::html_and_wireframe_share_control_id_action_and_disabled_parity"]
+    env:
+      CARGO_TARGET_DIR: "target/miri-parity"
+      TMPDIR: "/var/lib/action-runner/.cache"
+      MIRIFLAGS: "-Zmiri-disable-isolation"
+    timeout_seconds: 1800
+    sandbox_profile: "default_ci"
+
+  miri-viewports-task:
+    tool: "cargo-miri"
+    args: ["test", "--lib", "--", "wireframe::tests::wireframe_scene_renders_deterministically_with_zero_overflow_across_viewports"]
+    env:
+      CARGO_TARGET_DIR: "target/miri-viewports"
       TMPDIR: "/var/lib/action-runner/.cache"
       MIRIFLAGS: "-Zmiri-disable-isolation"
     timeout_seconds: 1800
@@ -126,9 +166,45 @@ stages:
     exclusive: false
     max_concurrent_per_node: 1
 
-  - id: miri-check
-    name: "Verify Safe Execution & Undefined Behavior (cargo miri)"
-    tasks: ["miri-task"]
+  - id: miri-core-check
+    name: "Verify Core & HTML Modules Under Miri (cargo miri)"
+    tasks: ["miri-core-task"]
+    depends_on: ["test-check"]
+    tags: ["test"]
+    threads: 6
+    exclusive: false
+    max_concurrent_per_node: 1
+
+  - id: miri-wireframe-a-check
+    name: "Verify Wireframe Suite A Under Miri (cargo miri)"
+    tasks: ["miri-wireframe-a-task"]
+    depends_on: ["test-check"]
+    tags: ["test"]
+    threads: 6
+    exclusive: false
+    max_concurrent_per_node: 1
+
+  - id: miri-wireframe-b-check
+    name: "Verify Wireframe Suite B Under Miri (cargo miri)"
+    tasks: ["miri-wireframe-b-task"]
+    depends_on: ["test-check"]
+    tags: ["test"]
+    threads: 6
+    exclusive: false
+    max_concurrent_per_node: 1
+
+  - id: miri-parity-check
+    name: "Verify Control Parity Under Miri (cargo miri)"
+    tasks: ["miri-parity-task"]
+    depends_on: ["test-check"]
+    tags: ["test"]
+    threads: 6
+    exclusive: false
+    max_concurrent_per_node: 1
+
+  - id: miri-viewports-check
+    name: "Verify Viewport Overflow Under Miri (cargo miri)"
+    tasks: ["miri-viewports-task"]
     depends_on: ["test-check"]
     tags: ["test"]
     threads: 6
@@ -153,7 +229,11 @@ on_action:
     - build-check
     - test-check
     - coverage-check
-    - miri-check
+    - miri-core-check
+    - miri-wireframe-a-check
+    - miri-wireframe-b-check
+    - miri-parity-check
+    - miri-viewports-check
     - wasm32-build
   pull_request:
     - fmt-check
@@ -163,7 +243,11 @@ on_action:
     - build-check
     - test-check
     - coverage-check
-    - miri-check
+    - miri-core-check
+    - miri-wireframe-a-check
+    - miri-wireframe-b-check
+    - miri-parity-check
+    - miri-viewports-check
     - wasm32-build
   pullrequest:
     - fmt-check
@@ -173,7 +257,11 @@ on_action:
     - build-check
     - test-check
     - coverage-check
-    - miri-check
+    - miri-core-check
+    - miri-wireframe-a-check
+    - miri-wireframe-b-check
+    - miri-parity-check
+    - miri-viewports-check
     - wasm32-build
   merge:
     - fmt-check
@@ -183,7 +271,11 @@ on_action:
     - build-check
     - test-check
     - coverage-check
-    - miri-check
+    - miri-core-check
+    - miri-wireframe-a-check
+    - miri-wireframe-b-check
+    - miri-parity-check
+    - miri-viewports-check
     - wasm32-build
   tag:
     - fmt-check
@@ -193,5 +285,9 @@ on_action:
     - build-check
     - test-check
     - coverage-check
-    - miri-check
+    - miri-core-check
+    - miri-wireframe-a-check
+    - miri-wireframe-b-check
+    - miri-parity-check
+    - miri-viewports-check
     - wasm32-build

@@ -4542,4 +4542,127 @@ mod tests {
         assert!(svg.contains(r#"data-step="merge""#));
         assert!(svg.contains(r#"data-connector="pr-target""#));
     }
+
+    #[test]
+    fn wireframe_trainway_dense_15_branches_no_overflow_across_viewports() {
+        use crate::scene::{TrainwayCheckpoint, TrainwayPrBadge, TrainwayTrack};
+        let mut tracks = vec![TrainwayTrack {
+            id: "c5-track-main".into(),
+            ref_name: "main".into(),
+            lane: 0,
+            z_index: 0,
+            fork_stage: 0,
+            is_main: true,
+            is_live: true,
+            push_count: 3,
+            commit_short: Some("1111111".into()),
+            pr_badge: None,
+            dashed: false,
+            fading: false,
+            checkpoints: vec![
+                TrainwayCheckpoint {
+                    stage_index: 0,
+                    stage_name: "FMT".into(),
+                    node_index: Some(0),
+                    node_label: Some("node-a".into()),
+                    signal: SignalGlyph::BlockPassed,
+                    tone: SemanticTone::Pass,
+                    label: Some("Passed".into()),
+                },
+                TrainwayCheckpoint {
+                    stage_index: 2,
+                    stage_name: "WASM32".into(),
+                    node_index: Some(1),
+                    node_label: Some("node-b".into()),
+                    signal: SignalGlyph::BlockPassed,
+                    tone: SemanticTone::Pass,
+                    label: Some("Passed".into()),
+                },
+            ],
+            node_tag: None,
+            node_lost: false,
+            action: Some(ActionControl::new(
+                "c5-track-main",
+                "Inspect",
+                "c5-track-main",
+            )),
+        }];
+        for z in 1_u32..=14 {
+            tracks.push(TrainwayTrack {
+                id: format!("c5-track-feat-{z}"),
+                ref_name: format!("feat/subsystem-long-branch-name-{z}"),
+                lane: z,
+                z_index: z,
+                fork_stage: 1,
+                is_main: false,
+                is_live: z >= 10,
+                push_count: 1,
+                commit_short: Some("2222222".into()),
+                pr_badge: Some(TrainwayPrBadge {
+                    label: format!("PR #{} OPEN", 77 + z),
+                    tone: SemanticTone::Info,
+                    merged_into_main: z % 2 == 0,
+                    open_toward_main: z % 2 != 0,
+                }),
+                dashed: false,
+                fading: false,
+                checkpoints: vec![
+                    TrainwayCheckpoint {
+                        stage_index: 0,
+                        stage_name: "FMT".into(),
+                        node_index: Some(0),
+                        node_label: Some("node-a".into()),
+                        signal: SignalGlyph::BlockPassed,
+                        tone: SemanticTone::Pass,
+                        label: Some("Passed".into()),
+                    },
+                    TrainwayCheckpoint {
+                        stage_index: 2,
+                        stage_name: "WASM32".into(),
+                        node_index: Some(u32::from(z % 2 == 0)),
+                        node_label: Some("node-b".into()),
+                        signal: SignalGlyph::BlockPassed,
+                        tone: SemanticTone::Pass,
+                        label: Some("Passed".into()),
+                    },
+                ],
+                node_tag: None,
+                node_lost: false,
+                action: Some(ActionControl::new(
+                    format!("c5-track-feat-{z}"),
+                    "Inspect",
+                    format!("c5-track-feat-{z}"),
+                )),
+            });
+        }
+        let mut scene = ConsoleScene::new("ci", "CI");
+        scene.sections = vec![SceneSection::new("sec-ci-trainway", "CI Pipeline Trainway")
+            .with_component(SceneComponent::TrainwayGraph(TrainwayGraph {
+                id: "tw-wf-dense-15".into(),
+                title: "Dense 15 Branches".into(),
+                stations: vec!["FMT".into(), "CLIPPY".into(), "WASM32".into()],
+                nodes: vec!["node-a".into(), "node-b".into()],
+                scope_controls: vec![],
+                histogram: vec![],
+                histogram_caption: None,
+                selected_track_id: None,
+                tracks,
+            }))];
+        let viewports: &[SceneViewport] = if cfg!(miri) {
+            &[SceneViewport::DESKTOP]
+        } else {
+            &[
+                SceneViewport::DESKTOP,
+                SceneViewport::TABLET,
+                SceneViewport::COMPACT_LANDSCAPE,
+                SceneViewport::PHONE,
+            ]
+        };
+        for &vp in viewports {
+            let svg = WireframeSkin.render_scene(&scene, vp);
+            assert_svg_strictly_bounded(&svg, vp);
+            assert!(svg.contains(r#"data-track-ref="main""#));
+            assert!(svg.contains(r#"data-track-ref="feat/subsystem-long-branch-name-14""#));
+        }
+    }
 }
