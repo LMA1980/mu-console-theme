@@ -1563,6 +1563,63 @@ fn track_external_merge_pill(track: &TrainwayTrack) -> Option<(&'static str, Sem
     }
 }
 
+fn branch_label_metrics(track_count: usize) -> (f64, f64) {
+    let font_size = if track_count <= 6 {
+        8.5
+    } else if track_count <= 12 {
+        7.5
+    } else {
+        7.0
+    };
+    (font_size, font_size + 3.5)
+}
+
+fn truncate_strict(s: &str, max_chars: usize) -> String {
+    if s.chars().count() <= max_chars {
+        return s.to_owned();
+    }
+    if max_chars <= 3 {
+        return s.chars().take(max_chars).collect();
+    }
+    let mut out: String = s.chars().take(max_chars - 3).collect();
+    out.push_str("...");
+    out
+}
+
+fn format_branch_label(
+    z: u32,
+    ref_name: &str,
+    badge: Option<&crate::scene::TrainwayPrBadge>,
+    max_chars: usize,
+) -> String {
+    let prefix = format!("Z{z} ");
+    let suffix = badge
+        .map(|b| format!(" [{}]", truncate_strict(&b.label, 16)))
+        .unwrap_or_default();
+    let ref_budget = max_chars.saturating_sub(prefix.chars().count() + suffix.chars().count());
+    let combined = if ref_budget >= 4 {
+        format!("{prefix}{}{suffix}", truncate_strict(ref_name, ref_budget))
+    } else {
+        format!("{prefix}{ref_name}{suffix}")
+    };
+    truncate_strict(&combined, max_chars)
+}
+
+fn track_enters_merge(track: &TrainwayTrack) -> bool {
+    track.is_main
+        || track
+            .pr_badge
+            .as_ref()
+            .is_some_and(|b| b.merged_into_main || b.open_toward_main)
+}
+
+#[derive(Clone, Copy)]
+struct BranchLabelPlacement {
+    svg_w: f64,
+    y: f64,
+    font_size: f64,
+}
+
 #[derive(Clone, Copy)]
 struct MatrixProjection {
     left_pad: f64,
@@ -1578,8 +1635,15 @@ struct MatrixProjection {
 }
 
 impl MatrixProjection {
-    fn new(n_st: usize, n_nodes: usize, max_z: u32) -> (Self, f64, f64) {
-        let svg_w = 980.0;
+    #[allow(clippy::cast_precision_loss)]
+    fn new(
+        n_st: usize,
+        n_nodes: usize,
+        max_z: u32,
+        track_count: usize,
+        min_gap: f64,
+    ) -> (Self, f64, f64) {
+        let svg_w = 1040.0;
         let n_st = n_st.max(1);
         let n_nodes = n_nodes.max(1);
         let z_dx = if max_z == 0 {
@@ -1595,7 +1659,7 @@ impl MatrixProjection {
         let depth_dx = f64::from(max_z) * z_dx;
         let depth_dy = f64::from(max_z) * z_dy;
         let left_pad = 138.0;
-        let right_pad = 216.0;
+        let right_pad = 260.0;
         let merge_gap = 78.0;
         let usable_x = (svg_w - left_pad - right_pad - depth_dx - merge_gap).max(160.0);
         let node_pitch = if n_nodes <= 1 {
@@ -1603,9 +1667,16 @@ impl MatrixProjection {
         } else {
             (116.0 / (n_nodes - 1) as f64).clamp(24.0, 42.0)
         };
-        let top_pad = 34.0 + depth_dy;
+        let mut top_pad = 34.0 + depth_dy;
         let bottom_pad = 40.0;
-        let svg_h = top_pad + ((n_nodes - 1) as f64) * node_pitch + bottom_pad;
+        let mut svg_h = top_pad + ((n_nodes - 1) as f64) * node_pitch + bottom_pad;
+        let needed_label_span = (track_count as f64) * min_gap;
+        let avail_label_span = (svg_h - 40.0).max(0.0);
+        if needed_label_span > avail_label_span {
+            let extra = needed_label_span - avail_label_span;
+            top_pad += extra * 0.5;
+            svg_h += extra;
+        }
         (
             Self {
                 left_pad,
@@ -1654,6 +1725,59 @@ impl MatrixProjection {
     }
 }
 
+fn compute_branch_label_ys(
+    proj: &MatrixProjection,
+    ordered: &[&TrainwayTrack],
+    svg_h: f64,
+    min_gap: f64,
+) -> Vec<f64> {
+    if ordered.is_empty() {
+        return Vec::new();
+    }
+    let y_min = 18.0;
+    let y_max = (svg_h - 22.0).max(y_min);
+    let mut items: Vec<(usize, f64, u32)> = ordered
+        .iter()
+        .enumerate()
+        .map(|(idx, track)| {
+            let z = track.z_index;
+            let natural_y = if track_enters_merge(track) {
+                proj.merge_y(z)
+            } else {
+                track
+                    .checkpoints
+                    .iter()
+                    .max_by_key(|cp| cp.stage_index)
+                    .map_or_else(
+                        || proj.y(0, z),
+                        |cp| proj.y(usize::try_from(cp.node_index.unwrap_or(0)).unwrap_or(0), z),
+                    )
+            };
+            (idx, natural_y, z)
+        })
+        .collect();
+    items.sort_by(|a, b| {
+        a.1.total_cmp(&b.1)
+            .then_with(|| b.2.cmp(&a.2))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    let mut ys: Vec<f64> = items.iter().map(|it| it.1.clamp(y_min, y_max)).collect();
+    ys[0] = ys[0].clamp(y_min, y_max);
+    for i in 1..ys.len() {
+        ys[i] = ys[i].max(ys[i - 1] + min_gap).min(y_max);
+    }
+    let last = ys.len() - 1;
+    ys[last] = ys[last].clamp(y_min, y_max);
+    for i in (0..last).rev() {
+        ys[i] = ys[i].min(ys[i + 1] - min_gap).max(y_min);
+    }
+    let mut out = vec![0.0; ordered.len()];
+    for (pos, &(orig_idx, _, _)) in items.iter().enumerate() {
+        out[orig_idx] = ys[pos];
+    }
+    out
+}
+
 fn write_trainway_matrix_svg(w: &mut HtmlWriter, graph: &TrainwayGraph) {
     let fallback_nodes = ["unassigned".to_string()];
     let nodes: &[String] = if graph.nodes.is_empty() {
@@ -1662,7 +1786,14 @@ fn write_trainway_matrix_svg(w: &mut HtmlWriter, graph: &TrainwayGraph) {
         &graph.nodes
     };
     let max_z = graph.tracks.iter().map(|t| t.z_index).max().unwrap_or(0);
-    let (proj, svg_w, svg_h) = MatrixProjection::new(graph.stations.len(), nodes.len(), max_z);
+    let (font_size, min_gap) = branch_label_metrics(graph.tracks.len());
+    let (proj, svg_w, svg_h) = MatrixProjection::new(
+        graph.stations.len(),
+        nodes.len(),
+        max_z,
+        graph.tracks.len(),
+        min_gap,
+    );
 
     let mut svg = SvgWriter::new();
     svg.tag("svg")
@@ -1680,14 +1811,20 @@ fn write_trainway_matrix_svg(w: &mut HtmlWriter, graph: &TrainwayGraph) {
     // Painter's order: draw deepest Z slices first so Z=0 main stays in front.
     let mut ordered: Vec<&TrainwayTrack> = graph.tracks.iter().collect();
     ordered.sort_by(|a, b| b.z_index.cmp(&a.z_index).then_with(|| a.lane.cmp(&b.lane)));
+    let label_ys = compute_branch_label_ys(&proj, &ordered, svg_h, min_gap);
     let main_track = graph.tracks.iter().find(|t| t.is_main);
 
-    for track in ordered {
+    for (idx, track) in ordered.into_iter().enumerate() {
         let is_selected = graph
             .selected_track_id
             .as_deref()
             .is_some_and(|sel| sel == track.id);
-        draw_matrix_track(&mut svg, &proj, track, main_track, is_selected);
+        let label = BranchLabelPlacement {
+            svg_w,
+            y: label_ys[idx],
+            font_size,
+        };
+        draw_matrix_track(&mut svg, &proj, track, main_track, is_selected, label);
     }
 
     svg.close();
@@ -1854,6 +1991,7 @@ fn draw_matrix_track(
     track: &TrainwayTrack,
     main_track: Option<&TrainwayTrack>,
     is_selected: bool,
+    label: BranchLabelPlacement,
 ) {
     let color = if track.node_lost {
         pal::FAIL
@@ -1977,11 +2115,7 @@ fn draw_matrix_track(
     let my_z = proj.merge_y(z);
     let mx0 = proj.merge_x(0);
     let my0 = proj.merge_y(0);
-    let enters_merge = track.is_main
-        || track
-            .pr_badge
-            .as_ref()
-            .is_some_and(|b| b.merged_into_main || b.open_toward_main);
+    let enters_merge = track_enters_merge(track);
 
     if track.is_main {
         let exit_d = PathData::new()
@@ -2052,20 +2186,49 @@ fn draw_matrix_track(
         draw_checkpoint_marker(svg, cx, cy, color, opacity, track, cp);
     }
 
-    // Z-slice branch + PR tag on the right side.
-    let end_x = mx_z + 14.0;
-    let end_y = if enters_merge { my_z } else { ly } + 3.5;
-    let mut tag_lbl = format!("Z{z} {}", truncate_ascii(&track.ref_name, 16));
-    if let Some(badge) = &track.pr_badge {
-        tag_lbl.push_str(&format!(" [{}]", truncate_ascii(&badge.label, 14)));
-    }
+    // Aligned right callout column with subtle leader connector and zero-clip truncation.
+    let label_x = proj.merge_x(proj.max_z) + 16.0;
+    let (anchor_x, anchor_y) = if enters_merge {
+        (mx_z + 6.0, my_z)
+    } else {
+        (lx + 6.0, ly)
+    };
+    let leader_end_x = label_x - 4.0;
+    let leader_mid_x = (anchor_x + leader_end_x) * 0.5;
+    let leader_d = PathData::new()
+        .m(anchor_x, anchor_y)
+        .c(
+            leader_mid_x,
+            anchor_y,
+            leader_mid_x,
+            label.y,
+            leader_end_x,
+            label.y,
+        )
+        .build();
+    svg.tag("path")
+        .attr("d", leader_d)
+        .attr("fill", "none")
+        .attr("stroke", color)
+        .attr("stroke-opacity", 0.45)
+        .attr("stroke-width", 0.9)
+        .attr("data-connector", "label-leader")
+        .end();
+
+    let avail_w = (label.svg_w - 8.0 - label_x).max(0.0);
+    let char_w = label.font_size * 0.62;
+    let max_chars = (0_u32..512)
+        .take_while(|&n| f64::from(n + 1) * char_w <= avail_w)
+        .count();
+    let tag_lbl = format_branch_label(z, &track.ref_name, track.pr_badge.as_ref(), max_chars);
     svg.tag("text")
-        .attr("x", end_x)
-        .attr("y", end_y)
+        .attr("data-branch-label", &track.ref_name)
+        .attr("x", label_x)
+        .attr("y", label.y + label.font_size * 0.35)
         .attr("fill", color)
         .attr("fill-opacity", opacity)
         .attr("font-family", "var(--font-crt)")
-        .attr("font-size", 10.0)
+        .attr("font-size", label.font_size)
         .attr(
             "font-weight",
             if is_selected || track.is_main {
@@ -3310,5 +3473,164 @@ pub(crate) mod tests {
             x1 < x2,
             "expected forward left-to-right fork, got x1={x1} x2={x2} in {frag}"
         );
+    }
+
+    #[test]
+    #[allow(clippy::cast_precision_loss)]
+    fn html_trainway_dense_15_branches_never_overlap_or_clip_labels() {
+        let mut tracks = vec![TrainwayTrack {
+            id: "c5-track-main".into(),
+            ref_name: "main".into(),
+            lane: 0,
+            z_index: 0,
+            fork_stage: 0,
+            is_main: true,
+            is_live: true,
+            push_count: 4,
+            commit_short: Some("1111111".into()),
+            pr_badge: None,
+            dashed: false,
+            fading: false,
+            checkpoints: vec![
+                TrainwayCheckpoint {
+                    stage_index: 0,
+                    stage_name: "FMT".into(),
+                    node_index: Some(0),
+                    node_label: Some("node-a".into()),
+                    signal: SignalGlyph::BlockPassed,
+                    tone: SemanticTone::Pass,
+                    label: Some("Passed".into()),
+                },
+                TrainwayCheckpoint {
+                    stage_index: 2,
+                    stage_name: "WASM32".into(),
+                    node_index: Some(1),
+                    node_label: Some("node-b".into()),
+                    signal: SignalGlyph::BlockPassed,
+                    tone: SemanticTone::Pass,
+                    label: Some("Passed".into()),
+                },
+            ],
+            node_tag: None,
+            node_lost: false,
+            action: None,
+        }];
+        for z in 1_u32..=14 {
+            let enters_merge = z % 3 != 0;
+            tracks.push(TrainwayTrack {
+                id: format!("c5-track-feat-{z}"),
+                ref_name: format!("feat/subsystem-long-branch-name-{z}"),
+                lane: z,
+                z_index: z,
+                fork_stage: 1,
+                is_main: false,
+                is_live: z >= 10,
+                push_count: 1,
+                commit_short: Some("2222222".into()),
+                pr_badge: enters_merge.then(|| TrainwayPrBadge {
+                    label: format!("PR #{} OPEN", 77 + z),
+                    tone: SemanticTone::Info,
+                    merged_into_main: false,
+                    open_toward_main: true,
+                }),
+                dashed: false,
+                fading: false,
+                checkpoints: vec![
+                    TrainwayCheckpoint {
+                        stage_index: 0,
+                        stage_name: "FMT".into(),
+                        node_index: Some(0),
+                        node_label: Some("node-a".into()),
+                        signal: SignalGlyph::BlockPassed,
+                        tone: SemanticTone::Pass,
+                        label: Some("Passed".into()),
+                    },
+                    TrainwayCheckpoint {
+                        stage_index: 2,
+                        stage_name: "WASM32".into(),
+                        node_index: Some(u32::from(z % 2 == 0)),
+                        node_label: Some("node-b".into()),
+                        signal: SignalGlyph::BlockPassed,
+                        tone: SemanticTone::Pass,
+                        label: Some("Passed".into()),
+                    },
+                ],
+                node_tag: None,
+                node_lost: false,
+                action: None,
+            });
+        }
+        let mut scene = ConsoleScene::new("ci", "CI");
+        scene.sections = vec![SceneSection::new("sec-ci-trainway", "CI Pipeline Trainway")
+            .with_component(SceneComponent::TrainwayGraph(TrainwayGraph {
+                id: "tw-dense-15".into(),
+                title: "Dense 15 Branches".into(),
+                stations: vec!["FMT".into(), "CLIPPY".into(), "WASM32".into()],
+                nodes: vec!["node-a".into(), "node-b".into()],
+                tracks,
+                scope_controls: vec![],
+                histogram: vec![],
+                histogram_caption: None,
+                selected_track_id: None,
+            }))];
+        let html = HtmlCoreSkin.render_scene(&scene, SceneViewport::DESKTOP);
+        let svg_start = html.find("<svg ").expect("trainway svg start");
+        let svg_end = html[svg_start..].find("</svg>").expect("trainway svg end") + svg_start + 6;
+        let svg_xml = &html[svg_start..svg_end];
+        let doc = roxmltree::Document::parse(svg_xml).expect("valid SVG fragment");
+        let root = doc.root_element();
+        let vb: Vec<f64> = root
+            .attribute("viewBox")
+            .expect("viewBox")
+            .split_whitespace()
+            .filter_map(|s| s.parse::<f64>().ok())
+            .collect();
+        assert_eq!(vb.len(), 4);
+        let svg_w = vb[2];
+        let svg_h = vb[3];
+        assert!(
+            svg_w >= 1040.0,
+            "expected expanded svg_w >= 1040, got {svg_w}"
+        );
+
+        let mut label_ys = Vec::new();
+        let mut leader_count = 0usize;
+        for node in doc.descendants() {
+            if node.has_tag_name("path") && node.attribute("data-connector") == Some("label-leader")
+            {
+                assert_eq!(node.attribute("stroke-opacity"), Some("0.45"));
+                assert_eq!(node.attribute("stroke-width"), Some("0.9"));
+                leader_count += 1;
+            }
+            if node.has_tag_name("text") && node.attribute("data-branch-label").is_some() {
+                let lx: f64 = node.attribute("x").unwrap().parse().unwrap();
+                let ly: f64 = node.attribute("y").unwrap().parse().unwrap();
+                let font_size: f64 = node.attribute("font-size").unwrap().parse().unwrap();
+                let text = node.text().unwrap_or("");
+                let est_right = lx + (text.chars().count() as f64) * (font_size * 0.62);
+                assert!(
+                    est_right <= svg_w - 8.0 + 0.01,
+                    "branch label clipped right edge: {text:?} est_right={est_right} svg_w={svg_w}"
+                );
+                assert!(
+                    ly >= 18.0 && ly <= svg_h - 15.0,
+                    "branch label y={ly} outside vertical viewBox [18, {}]",
+                    svg_h - 15.0
+                );
+                label_ys.push(ly);
+            }
+        }
+        assert_eq!(label_ys.len(), 15, "expected 15 branch labels");
+        assert_eq!(leader_count, 15, "expected 15 label-leader connectors");
+        for i in 0..label_ys.len() {
+            for j in (i + 1)..label_ys.len() {
+                assert!(
+                    (label_ys[i] - label_ys[j]).abs() >= 10.4,
+                    "overlapping branch labels at y={} and y={}",
+                    label_ys[i],
+                    label_ys[j]
+                );
+            }
+        }
     }
 }
