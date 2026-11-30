@@ -4648,12 +4648,17 @@ mod tests {
                 selected_track_id: None,
                 tracks,
             }))];
-        for vp in [
-            SceneViewport::DESKTOP,
-            SceneViewport::TABLET,
-            SceneViewport::COMPACT_LANDSCAPE,
-            SceneViewport::PHONE,
-        ] {
+        let viewports: &[SceneViewport] = if cfg!(miri) {
+            &[SceneViewport::DESKTOP]
+        } else {
+            &[
+                SceneViewport::DESKTOP,
+                SceneViewport::TABLET,
+                SceneViewport::COMPACT_LANDSCAPE,
+                SceneViewport::PHONE,
+            ]
+        };
+        for &vp in viewports {
             let svg = WireframeSkin.render_scene(&scene, vp);
             assert_svg_strictly_bounded(&svg, vp);
             assert!(svg.contains(r#"data-track-ref="main""#));

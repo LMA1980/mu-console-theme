@@ -3577,10 +3577,19 @@ pub(crate) mod tests {
         let svg_start = html.find("<svg ").expect("trainway svg start");
         let svg_end = html[svg_start..].find("</svg>").expect("trainway svg end") + svg_start + 6;
         let svg_xml = &html[svg_start..svg_end];
-        let doc = roxmltree::Document::parse(svg_xml).expect("valid SVG fragment");
-        let root = doc.root_element();
-        let vb: Vec<f64> = root
-            .attribute("viewBox")
+        #[cfg(not(miri))]
+        {
+            roxmltree::Document::parse(svg_xml).expect("valid SVG fragment");
+        }
+        let attr_val = |tag: &str, name: &str| -> Option<String> {
+            let needle = format!("{name}=\"");
+            let start = tag.find(&needle)? + needle.len();
+            let end = tag[start..].find('"')? + start;
+            Some(tag[start..end].to_owned())
+        };
+        let svg_open_end = svg_xml.find('>').expect("svg open tag end");
+        let svg_open = &svg_xml[..svg_open_end];
+        let vb: Vec<f64> = attr_val(svg_open, "viewBox")
             .expect("viewBox")
             .split_whitespace()
             .filter_map(|s| s.parse::<f64>().ok())
@@ -3595,29 +3604,38 @@ pub(crate) mod tests {
 
         let mut label_ys = Vec::new();
         let mut leader_count = 0usize;
-        for node in doc.descendants() {
-            if node.has_tag_name("path") && node.attribute("data-connector") == Some("label-leader")
-            {
-                assert_eq!(node.attribute("stroke-opacity"), Some("0.45"));
-                assert_eq!(node.attribute("stroke-width"), Some("0.9"));
-                leader_count += 1;
-            }
-            if node.has_tag_name("text") && node.attribute("data-branch-label").is_some() {
-                let lx: f64 = node.attribute("x").unwrap().parse().unwrap();
-                let ly: f64 = node.attribute("y").unwrap().parse().unwrap();
-                let font_size: f64 = node.attribute("font-size").unwrap().parse().unwrap();
-                let text = node.text().unwrap_or("");
-                let est_right = lx + (text.chars().count() as f64) * (font_size * 0.62);
-                assert!(
-                    est_right <= svg_w - 8.0 + 0.01,
-                    "branch label clipped right edge: {text:?} est_right={est_right} svg_w={svg_w}"
-                );
-                assert!(
-                    ly >= 18.0 && ly <= svg_h - 15.0,
-                    "branch label y={ly} outside vertical viewBox [18, {}]",
-                    svg_h - 15.0
-                );
-                label_ys.push(ly);
+        let mut rest = svg_xml;
+        while let Some(pos) = rest.find('<') {
+            rest = &rest[pos + 1..];
+            if rest.starts_with("path ") {
+                let end = rest.find('>').expect("path tag end");
+                let tag = &rest[..end];
+                if attr_val(tag, "data-connector").as_deref() == Some("label-leader") {
+                    assert_eq!(attr_val(tag, "stroke-opacity").as_deref(), Some("0.45"));
+                    assert_eq!(attr_val(tag, "stroke-width").as_deref(), Some("0.9"));
+                    leader_count += 1;
+                }
+            } else if rest.starts_with("text ") {
+                let end = rest.find('>').expect("text tag end");
+                let tag = &rest[..end];
+                if attr_val(tag, "data-branch-label").is_some() {
+                    let close = rest[end + 1..].find("</text>").expect("</text>");
+                    let text = &rest[end + 1..end + 1 + close];
+                    let lx: f64 = attr_val(tag, "x").unwrap().parse().unwrap();
+                    let ly: f64 = attr_val(tag, "y").unwrap().parse().unwrap();
+                    let font_size: f64 = attr_val(tag, "font-size").unwrap().parse().unwrap();
+                    let est_right = lx + (text.chars().count() as f64) * (font_size * 0.62);
+                    assert!(
+                        est_right <= svg_w - 8.0 + 0.01,
+                        "branch label clipped right edge: {text:?} est_right={est_right} svg_w={svg_w}"
+                    );
+                    assert!(
+                        ly >= 18.0 && ly <= svg_h - 15.0,
+                        "branch label y={ly} outside vertical viewBox [18, {}]",
+                        svg_h - 15.0
+                    );
+                    label_ys.push(ly);
+                }
             }
         }
         assert_eq!(label_ys.len(), 15, "expected 15 branch labels");
