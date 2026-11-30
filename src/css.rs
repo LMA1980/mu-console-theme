@@ -130,6 +130,7 @@ pub fn tokens_css() -> String {
     );
     s.push_str(".mu-track-meta .mu-btn{margin-left:auto}\n");
     s.push_str(".mu-z-badge,.mu-pr-badge,.mu-checkpoint{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border:1px solid var(--border-wireframe);border-radius:4px;font-size:12px;background:var(--bg-screen)}\n");
+    s.push_str(".mu-checkpoint-merge{border-style:dashed}\n");
     s.push_str(".mu-z-badge{font-weight:700}\n");
     s.push_str(".mu-pr-badge[data-tone=\"pass\"],.mu-checkpoint[data-tone=\"pass\"]{border-color:var(--status-pass);color:var(--status-pass)}\n");
     s.push_str(".mu-pr-badge[data-tone=\"warn\"],.mu-checkpoint[data-tone=\"warn\"]{border-color:var(--status-warn);color:var(--status-warn)}\n");
