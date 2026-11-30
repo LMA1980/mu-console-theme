@@ -2272,19 +2272,22 @@ fn draw_wf_3d_matrix(w: &mut SvgWriter, g: &TrainwayGraph, r: Rect) {
     let z_dx = if max_z == 0 {
         0.0
     } else {
-        (r.w * 0.14 / f64::from(max_z)).clamp(3.0, 12.0)
+        (r.w * 0.14 / f64::from(max_z)).min(10.0)
     };
     let z_dy = if max_z == 0 {
         0.0
     } else {
-        (r.h * 0.25 / f64::from(max_z)).clamp(2.0, 8.0)
+        (r.h * 0.25 / f64::from(max_z)).min(7.0)
     };
-    let left = r.x + 8.0;
-    let right = (r.right() - 8.0 - f64::from(max_z) * z_dx).max(left + 8.0);
-    let top = (r.y + 6.0 + f64::from(max_z) * z_dy).min(r.bottom() - 6.0);
+    let merge_gap = (r.w * 0.14).clamp(14.0, 44.0);
+    let left = r.x + 12.0;
+    let merge_right = (r.right() - 8.0 - f64::from(max_z) * z_dx).max(left + 12.0);
+    let worker_right = (merge_right - merge_gap).max(left + 8.0);
+    let top = (r.y + 8.0 + f64::from(max_z) * z_dy).min(r.bottom() - 6.0);
     let bottom = (r.bottom() - 6.0).max(top + 4.0);
-    let step_span = (right - left) / n_st.saturating_sub(1).max(1) as f64;
+    let step_span = (worker_right - left) / n_st.saturating_sub(1).max(1) as f64;
     let node_span = (bottom - top) / n_nodes.saturating_sub(1).max(1) as f64;
+    let trunk_mid_y = (top + bottom) * 0.5;
 
     let proj = |si: usize, ni: usize, z: u32| -> (f64, f64) {
         let cs = si.min(n_st.saturating_sub(1));
@@ -2295,6 +2298,38 @@ fn draw_wf_3d_matrix(w: &mut SvgWriter, g: &TrainwayGraph, r: Rect) {
             .clamp(r.y + 3.0, (r.bottom() - 3.0).max(r.y + 3.0));
         (x, y)
     };
+    let merge_pt = |z: u32| -> (f64, f64) {
+        let x =
+            (merge_right + f64::from(z) * z_dx).clamp(r.x + 3.0, (r.right() - 3.0).max(r.x + 3.0));
+        let y =
+            (trunk_mid_y - f64::from(z) * z_dy).clamp(r.y + 3.0, (r.bottom() - 3.0).max(r.y + 3.0));
+        (x, y)
+    };
+
+    // Frame mu-ci-worker execution grid separately from external MERGE step column.
+    w.tag("rect")
+        .attr("data-context", "mu-ci-worker")
+        .attr("x", (left - 4.0).max(r.x + 1.0))
+        .attr("y", (top - 4.0).max(r.y + 1.0))
+        .attr("width", (worker_right - left + 8.0).max(6.0))
+        .attr("height", (bottom - top + 8.0).max(6.0))
+        .attr("fill", "none")
+        .attr("stroke", BORDER)
+        .attr("stroke-dasharray", "3 2")
+        .attr("stroke-width", 0.8)
+        .end();
+    let (mx0, my0) = merge_pt(0);
+    w.tag("line")
+        .attr("data-step", "merge")
+        .attr("data-context", "outside-worker")
+        .attr("x1", mx0)
+        .attr("y1", top)
+        .attr("x2", mx0)
+        .attr("y2", bottom)
+        .attr("stroke", BORDER)
+        .attr("stroke-dasharray", "2 2")
+        .attr("stroke-width", 0.9)
+        .end();
 
     let mut ordered: Vec<&crate::scene::TrainwayTrack> = g.tracks.iter().collect();
     ordered.sort_by(|a, b| b.z_index.cmp(&a.z_index).then_with(|| a.lane.cmp(&b.lane)));
@@ -2320,9 +2355,15 @@ fn draw_wf_3d_matrix(w: &mut SvgWriter, g: &TrainwayGraph, r: Rect) {
             pts.push(proj(0, 0, z));
             pts.push(proj(n_st.saturating_sub(1), 0, z));
         }
+        let (tx, ty) = pts[0];
         if !tr.is_main {
-            let (fx, fy) = proj(usize::try_from(tr.fork_stage).unwrap_or(0), 0, 0);
-            let (tx, ty) = pts[0];
+            let fork_si = usize::try_from(tr.fork_stage).unwrap_or(0);
+            let (fx, fy) =
+                if fork_si > 0 && fork_si < n_st.saturating_sub(1) && proj(fork_si, 0, 0).0 <= tx {
+                    proj(fork_si, 0, 0)
+                } else {
+                    ((r.x + 4.0).min(tx), my0)
+                };
             let fork_d = PathData::new()
                 .m(fx, fy)
                 .q((fx + tx) * 0.5, fy, tx, ty)
@@ -2333,6 +2374,7 @@ fn draw_wf_3d_matrix(w: &mut SvgWriter, g: &TrainwayGraph, r: Rect) {
                 .attr("stroke", stroke)
                 .attr("stroke-dasharray", "3 2")
                 .attr("stroke-width", 1.1)
+                .attr("data-connector", "fork")
                 .end();
         }
         if pts.len() >= 2 {
@@ -2348,6 +2390,61 @@ fn draw_wf_3d_matrix(w: &mut SvgWriter, g: &TrainwayGraph, r: Rect) {
                 .attr_opt("stroke-dasharray", tr.dashed.then_some("4 3"))
                 .attr("data-track-ref", &tr.ref_name)
                 .end();
+        }
+        if let Some(&(lx, ly)) = pts.last() {
+            let (mx_z, my_z) = merge_pt(z);
+            if tr.is_main {
+                let exit_d = PathData::new().m(lx, ly).l(mx0, my0).build();
+                w.tag("path")
+                    .attr("d", exit_d)
+                    .attr("fill", "none")
+                    .attr("stroke", stroke)
+                    .attr("stroke-width", 1.6)
+                    .end();
+            } else if let Some(badge) = &tr.pr_badge {
+                if badge.merged_into_main || badge.open_toward_main {
+                    let exit_d = PathData::new().m(lx, ly).l(mx_z, my_z).build();
+                    w.tag("path")
+                        .attr("d", exit_d)
+                        .attr("fill", "none")
+                        .attr("stroke", stroke)
+                        .attr("stroke-width", 1.1)
+                        .attr_opt(
+                            "stroke-dasharray",
+                            (!badge.merged_into_main).then_some("3 2"),
+                        )
+                        .end();
+                    let merge_d = PathData::new().m(mx_z, my_z).l(mx0, my0).build();
+                    w.tag("path")
+                        .attr("d", merge_d)
+                        .attr("fill", "none")
+                        .attr(
+                            "stroke",
+                            if badge.merged_into_main {
+                                COLOR_PASS
+                            } else {
+                                stroke
+                            },
+                        )
+                        .attr(
+                            "stroke-width",
+                            if badge.merged_into_main { 1.4 } else { 1.1 },
+                        )
+                        .attr_opt(
+                            "stroke-dasharray",
+                            (!badge.merged_into_main).then_some("3 2"),
+                        )
+                        .attr(
+                            "data-connector",
+                            if badge.merged_into_main {
+                                "merge"
+                            } else {
+                                "pr-target"
+                            },
+                        )
+                        .end();
+                }
+            }
         }
         for (cp, &(cx, cy)) in tr.checkpoints.iter().zip(&pts) {
             render_signal_shape(w, cx, cy, cp.signal, cp.tone);
@@ -4353,5 +4450,96 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn wireframe_trainway_renders_external_merge_step_without_overflow() {
+        use crate::scene::{TrainwayCheckpoint, TrainwayPrBadge, TrainwayTrack};
+        let mut scene = ConsoleScene::new("ci", "CI");
+        scene.sections = vec![SceneSection::new("sec-ci-trainway", "CI Pipeline Trainway")
+            .with_component(SceneComponent::TrainwayGraph(TrainwayGraph {
+                id: "tw-wf".into(),
+                title: "Active Branch Lanes".into(),
+                stations: vec!["FMT".into(), "CLIPPY".into(), "WASM32".into()],
+                nodes: vec!["node-a".into(), "node-b".into()],
+                scope_controls: vec![],
+                histogram: vec![],
+                histogram_caption: None,
+                selected_track_id: None,
+                tracks: vec![
+                    TrainwayTrack {
+                        id: "c5-track-main".into(),
+                        ref_name: "main".into(),
+                        lane: 0,
+                        z_index: 0,
+                        fork_stage: 0,
+                        is_main: true,
+                        is_live: true,
+                        push_count: 1,
+                        commit_short: Some("1111111".into()),
+                        pr_badge: None,
+                        dashed: false,
+                        fading: false,
+                        checkpoints: vec![
+                            TrainwayCheckpoint {
+                                stage_index: 0,
+                                stage_name: "FMT".into(),
+                                node_index: Some(0),
+                                node_label: Some("node-a".into()),
+                                signal: SignalGlyph::BlockPassed,
+                                tone: SemanticTone::Pass,
+                                label: Some("Passed".into()),
+                            },
+                            TrainwayCheckpoint {
+                                stage_index: 2,
+                                stage_name: "WASM32".into(),
+                                node_index: Some(1),
+                                node_label: Some("node-b".into()),
+                                signal: SignalGlyph::BlockPassed,
+                                tone: SemanticTone::Pass,
+                                label: Some("Passed".into()),
+                            },
+                        ],
+                        node_tag: None,
+                        node_lost: false,
+                        action: None,
+                    },
+                    TrainwayTrack {
+                        id: "c5-track-feat/open".into(),
+                        ref_name: "feat/open".into(),
+                        lane: 1,
+                        z_index: 1,
+                        fork_stage: 2,
+                        is_main: false,
+                        is_live: true,
+                        push_count: 1,
+                        commit_short: Some("2222222".into()),
+                        pr_badge: Some(TrainwayPrBadge {
+                            label: "PR #7 OPEN".into(),
+                            tone: SemanticTone::Info,
+                            merged_into_main: false,
+                            open_toward_main: true,
+                        }),
+                        dashed: false,
+                        fading: false,
+                        checkpoints: vec![TrainwayCheckpoint {
+                            stage_index: 0,
+                            stage_name: "FMT".into(),
+                            node_index: Some(0),
+                            node_label: Some("node-a".into()),
+                            signal: SignalGlyph::BlockPassed,
+                            tone: SemanticTone::Pass,
+                            label: Some("Passed".into()),
+                        }],
+                        node_tag: None,
+                        node_lost: false,
+                        action: None,
+                    },
+                ],
+            }))];
+        let svg = WireframeSkin.render_scene(&scene, SceneViewport::DESKTOP);
+        assert!(svg.contains(r#"data-context="mu-ci-worker""#));
+        assert!(svg.contains(r#"data-step="merge""#));
+        assert!(svg.contains(r#"data-connector="pr-target""#));
     }
 }

@@ -845,6 +845,20 @@ impl HtmlCoreSkin {
                     w.tag("span").text(&format!("{}@{node_lbl}", cp.stage_name));
                     w.close();
                 }
+                if let Some((merge_lbl, merge_tone)) = track_external_merge_pill(track) {
+                    w.tag("span")
+                        .attr("class", "mu-checkpoint mu-checkpoint-merge")
+                        .attr("data-context", "outside-worker")
+                        .attr("data-tone", merge_tone.as_str())
+                        .open();
+                    w.tag("span")
+                        .attr("class", "mu-cp-dot")
+                        .attr("aria-hidden", "true")
+                        .open();
+                    w.close();
+                    w.tag("span").text(merge_lbl);
+                    w.close();
+                }
                 w.close();
             }
 
@@ -1535,10 +1549,25 @@ fn write_trainway_histogram(
     w.close();
 }
 
+fn track_external_merge_pill(track: &TrainwayTrack) -> Option<(&'static str, SemanticTone)> {
+    if track.is_main {
+        return Some(("MERGE · trunk", SemanticTone::Pass));
+    }
+    let badge = track.pr_badge.as_ref()?;
+    if badge.merged_into_main {
+        Some(("MERGE · merged", SemanticTone::Pass))
+    } else if badge.open_toward_main {
+        Some(("MERGE · pending", SemanticTone::Info))
+    } else {
+        None
+    }
+}
+
 #[derive(Clone, Copy)]
 struct MatrixProjection {
     left_pad: f64,
     usable_x: f64,
+    merge_gap: f64,
     top_pad: f64,
     node_pitch: f64,
     z_dx: f64,
@@ -1550,36 +1579,38 @@ struct MatrixProjection {
 
 impl MatrixProjection {
     fn new(n_st: usize, n_nodes: usize, max_z: u32) -> (Self, f64, f64) {
-        let svg_w = 920.0;
+        let svg_w = 980.0;
         let n_st = n_st.max(1);
         let n_nodes = n_nodes.max(1);
         let z_dx = if max_z == 0 {
             0.0
         } else {
-            (130.0 / f64::from(max_z)).clamp(10.0, 26.0)
+            (120.0 / f64::from(max_z)).min(22.0)
         };
         let z_dy = if max_z == 0 {
             0.0
         } else {
-            (92.0 / f64::from(max_z)).clamp(8.0, 20.0)
+            (88.0 / f64::from(max_z)).min(16.0)
         };
         let depth_dx = f64::from(max_z) * z_dx;
         let depth_dy = f64::from(max_z) * z_dy;
-        let left_pad = 132.0;
-        let right_pad = 218.0;
-        let usable_x = (svg_w - left_pad - right_pad - depth_dx).max(200.0);
+        let left_pad = 138.0;
+        let right_pad = 216.0;
+        let merge_gap = 78.0;
+        let usable_x = (svg_w - left_pad - right_pad - depth_dx - merge_gap).max(160.0);
         let node_pitch = if n_nodes <= 1 {
             34.0
         } else {
             (116.0 / (n_nodes - 1) as f64).clamp(24.0, 42.0)
         };
-        let top_pad = 30.0 + depth_dy;
+        let top_pad = 34.0 + depth_dy;
         let bottom_pad = 40.0;
         let svg_h = top_pad + ((n_nodes - 1) as f64) * node_pitch + bottom_pad;
         (
             Self {
                 left_pad,
                 usable_x,
+                merge_gap,
                 top_pad,
                 node_pitch,
                 z_dx,
@@ -1606,6 +1637,20 @@ impl MatrixProjection {
     fn y(&self, node_i: usize, z: u32) -> f64 {
         let clamped = node_i.min(self.n_nodes.saturating_sub(1));
         self.top_pad + (clamped as f64) * self.node_pitch - f64::from(z) * self.z_dy
+    }
+
+    fn fork_origin_x(&self, z: u32) -> f64 {
+        (self.left_pad - 30.0) + f64::from(z) * self.z_dx * 0.35
+    }
+
+    fn merge_x(&self, z: u32) -> f64 {
+        self.left_pad + self.usable_x + self.merge_gap + f64::from(z) * self.z_dx
+    }
+
+    fn merge_y(&self, z: u32) -> f64 {
+        let trunk_center_y =
+            self.top_pad + ((self.n_nodes.saturating_sub(1)) as f64) * self.node_pitch * 0.5;
+        trunk_center_y - f64::from(z) * self.z_dy
     }
 }
 
@@ -1665,6 +1710,32 @@ fn draw_matrix_axes(
         .attr("font-size", 10.0)
         .text("X: Step | Y: Node | Z: Branch");
 
+    // Visual boundary around the mu-ci-worker execution grid so MERGE sits outside it.
+    let wx1 = proj.x(0, 0) - 16.0;
+    let wy1 = proj.y(0, 0) - 16.0;
+    let wx2 = proj.x(proj.n_st.saturating_sub(1), 0) + 16.0;
+    let wy2 = proj.y(proj.n_nodes.saturating_sub(1), 0) + 14.0;
+    svg.tag("rect")
+        .attr("data-context", "mu-ci-worker")
+        .attr("x", wx1)
+        .attr("y", wy1)
+        .attr("width", (wx2 - wx1).max(16.0))
+        .attr("height", (wy2 - wy1).max(16.0))
+        .attr("rx", 6.0)
+        .attr("fill", "none")
+        .attr("stroke", pal::BORDER)
+        .attr("stroke-opacity", 0.65)
+        .attr("stroke-dasharray", "5 3")
+        .attr("stroke-width", 1.0)
+        .end();
+    svg.tag("text")
+        .attr("x", wx1 + 6.0)
+        .attr("y", wy1 - 5.0)
+        .attr("fill", pal::TEXT_MUTED)
+        .attr("font-family", "var(--font-crt)")
+        .attr("font-size", 9.5)
+        .text("mu-ci-worker");
+
     // Z-depth corner rails connecting Z=0 plane to Z=max_z plane.
     if proj.max_z > 0 {
         for (si, ni) in [
@@ -1686,7 +1757,7 @@ fn draw_matrix_axes(
         }
     }
 
-    // Y-axis worker node rows on the front Z=0 plane.
+    // Y-axis worker node rows on the front Z=0 plane (bounded strictly inside mu-ci-worker).
     for (ni, node_lbl) in nodes.iter().enumerate() {
         let y0 = proj.y(ni, 0);
         svg.tag("line")
@@ -1699,13 +1770,13 @@ fn draw_matrix_axes(
             .attr("stroke-width", 1.0)
             .end();
         svg.tag("text")
-            .attr("x", proj.left_pad - 10.0)
+            .attr("x", proj.left_pad - 36.0)
             .attr("y", y0 + 3.5)
             .attr("text-anchor", "end")
             .attr("fill", pal::TEXT_PRIMARY)
             .attr("font-family", "var(--font-crt)")
             .attr("font-size", 10.5)
-            .text(&truncate_ascii(node_lbl, 16));
+            .text(&truncate_ascii(node_lbl, 15));
     }
 
     // X-axis step columns and labels on Z=0.
@@ -1731,6 +1802,50 @@ fn draw_matrix_axes(
             .attr("font-size", 10.0)
             .text(&truncate_ascii(st_lbl, 10));
     }
+
+    // External MERGE step column outside the mu-ci-worker grid.
+    let mx0 = proj.merge_x(0);
+    svg.tag("line")
+        .attr("data-step", "merge")
+        .attr("data-context", "outside-worker")
+        .attr("x1", mx0)
+        .attr("y1", proj.y(0, 0) - 12.0)
+        .attr("x2", mx0)
+        .attr("y2", proj.y(proj.n_nodes.saturating_sub(1), 0) + 10.0)
+        .attr("stroke", pal::BORDER)
+        .attr("stroke-opacity", 0.6)
+        .attr("stroke-dasharray", "3 3")
+        .attr("stroke-width", 1.1)
+        .end();
+    if proj.max_z > 0 {
+        svg.tag("line")
+            .attr("x1", mx0)
+            .attr("y1", proj.merge_y(0))
+            .attr("x2", proj.merge_x(proj.max_z))
+            .attr("y2", proj.merge_y(proj.max_z))
+            .attr("stroke", pal::BORDER)
+            .attr("stroke-opacity", 0.55)
+            .attr("stroke-dasharray", "3 3")
+            .attr("stroke-width", 1.0)
+            .end();
+    }
+    svg.tag("text")
+        .attr("x", mx0)
+        .attr("y", proj.y(0, 0) - 21.0)
+        .attr("text-anchor", "middle")
+        .attr("fill", pal::TEXT_MUTED)
+        .attr("font-family", "var(--font-crt)")
+        .attr("font-size", 9.5)
+        .text("git / trunk");
+    svg.tag("text")
+        .attr("x", mx0)
+        .attr("y", step_lbl_y)
+        .attr("text-anchor", "middle")
+        .attr("fill", pal::TEXT_PRIMARY)
+        .attr("font-family", "var(--font-crt)")
+        .attr("font-size", 10.0)
+        .attr("font-weight", "bold")
+        .text("MERGE");
 }
 
 fn draw_matrix_track(
@@ -1773,22 +1888,45 @@ fn draw_matrix_track(
     }
     pts.sort_by_key(|(_, _, cp)| cp.stage_index);
 
-    // 3D Fork connector from Z=0 main at `fork_stage` to this branch slice's start.
-    if !track.is_main {
+    // Forward-only trunk entry / 3D Fork connector from Z=0 into this branch slice's start.
+    let (tx, ty) = pts
+        .first()
+        .map_or((proj.x(0, z), proj.y(0, z)), |p| (p.0, p.1));
+    if track.is_main {
+        let fx = proj.fork_origin_x(0);
+        let fy = proj.merge_y(0);
+        let entry_d = PathData::new()
+            .m(fx, fy)
+            .q((fx + tx) * 0.5, fy, tx, ty)
+            .build();
+        svg.tag("path")
+            .attr("d", entry_d)
+            .attr("fill", "none")
+            .attr("stroke", color)
+            .attr("stroke-opacity", 0.8 * opacity)
+            .attr("stroke-width", 1.8)
+            .attr("data-connector", "trunk-entry")
+            .end();
+    } else {
         let fork_si = usize::try_from(track.fork_stage).unwrap_or(0);
-        let main_fork_ni = main_track
-            .and_then(|m| {
-                m.checkpoints
-                    .iter()
-                    .find(|c| c.stage_index == track.fork_stage)
-                    .and_then(|c| c.node_index)
-            })
-            .unwrap_or(0);
-        let fx = proj.x(fork_si, 0);
-        let fy = proj.y(usize::try_from(main_fork_ni).unwrap_or(0), 0);
-        let (tx, ty) = pts
-            .first()
-            .map_or((proj.x(0, z), proj.y(0, z)), |p| (p.0, p.1));
+        let use_stage_fork =
+            fork_si > 0 && fork_si < proj.n_st.saturating_sub(1) && proj.x(fork_si, 0) <= tx;
+        let (fx, fy) = if use_stage_fork {
+            let main_fork_ni = main_track
+                .and_then(|m| {
+                    m.checkpoints
+                        .iter()
+                        .find(|c| c.stage_index == track.fork_stage)
+                        .and_then(|c| c.node_index)
+                })
+                .unwrap_or(0);
+            (
+                proj.x(fork_si, 0),
+                proj.y(usize::try_from(main_fork_ni).unwrap_or(0), 0),
+            )
+        } else {
+            (proj.fork_origin_x(0), proj.merge_y(0))
+        };
         let mid_x = (fx + tx) * 0.5;
         let fork_d = PathData::new().m(fx, fy).q(mid_x, fy, tx, ty).build();
         svg.tag("path")
@@ -1829,21 +1967,83 @@ fn draw_matrix_track(
         p.end();
     }
 
-    // 3D Merge / Open-PR vector bridging back to Z=0 main.
-    if let Some(badge) = &track.pr_badge {
-        if (badge.merged_into_main || badge.open_toward_main) && !track.is_main {
-            let last_si = pts.last().map_or(proj.n_st.saturating_sub(1), |p| {
-                usize::try_from(p.2.stage_index).unwrap_or(0)
-            });
-            let (sx, sy) = pts
-                .last()
-                .map_or((proj.x(last_si, z), proj.y(0, z)), |p| (p.0, p.1));
-            let main_end_ni = main_track
-                .and_then(|m| m.checkpoints.last().and_then(|c| c.node_index))
-                .unwrap_or(0);
-            let mx = proj.x(last_si, 0);
-            let my = proj.y(usize::try_from(main_end_ni).unwrap_or(0), 0);
-            draw_merge_arrow(svg, (sx, sy), (mx, my), badge.merged_into_main, opacity);
+    // Exit mu-ci-worker into external MERGE step column (outside worker node rows).
+    let (lx, ly) = pts
+        .last()
+        .map_or((proj.x(proj.n_st.saturating_sub(1), z), base_y), |p| {
+            (p.0, p.1)
+        });
+    let mx_z = proj.merge_x(z);
+    let my_z = proj.merge_y(z);
+    let mx0 = proj.merge_x(0);
+    let my0 = proj.merge_y(0);
+    let enters_merge = track.is_main
+        || track
+            .pr_badge
+            .as_ref()
+            .is_some_and(|b| b.merged_into_main || b.open_toward_main);
+
+    if track.is_main {
+        let exit_d = PathData::new()
+            .m(lx, ly)
+            .q((lx + mx0) * 0.5, ly, mx0, my0)
+            .build();
+        svg.tag("path")
+            .attr("d", exit_d)
+            .attr("fill", "none")
+            .attr("stroke", color)
+            .attr("stroke-opacity", opacity)
+            .attr("stroke-width", if is_selected { 2.5 } else { 2.0 })
+            .attr("data-connector", "trunk-exit")
+            .end();
+        draw_merge_diamond(svg, mx0, my0, color, true, opacity, "main");
+    } else if let Some(badge) = &track.pr_badge {
+        if badge.merged_into_main || badge.open_toward_main {
+            let exit_d = PathData::new()
+                .m(lx, ly)
+                .q((lx + mx_z) * 0.5, ly, mx_z, my_z)
+                .build();
+            let mut exit_p = svg
+                .tag("path")
+                .attr("d", exit_d)
+                .attr("fill", "none")
+                .attr("stroke", color)
+                .attr("stroke-opacity", opacity)
+                .attr(
+                    "stroke-width",
+                    if badge.merged_into_main { 1.8 } else { 1.4 },
+                )
+                .attr("data-connector", "worker-exit");
+            if !badge.merged_into_main {
+                exit_p = exit_p.attr("stroke-dasharray", "4 3");
+            }
+            exit_p.end();
+
+            let marker_color = if badge.merged_into_main {
+                pal::PASS
+            } else {
+                pal::INFO
+            };
+            draw_merge_diamond(
+                svg,
+                mx_z,
+                my_z,
+                marker_color,
+                badge.merged_into_main,
+                opacity,
+                if badge.merged_into_main {
+                    "merged"
+                } else {
+                    "pending"
+                },
+            );
+            draw_merge_arrow(
+                svg,
+                (mx_z, my_z),
+                (mx0, my0),
+                badge.merged_into_main,
+                opacity,
+            );
         }
     }
 
@@ -1853,8 +2053,8 @@ fn draw_matrix_track(
     }
 
     // Z-slice branch + PR tag on the right side.
-    let end_x = proj.x(proj.n_st.saturating_sub(1), z) + 12.0;
-    let end_y = pts.last().map_or(base_y, |p| p.1) + 3.5;
+    let end_x = mx_z + 14.0;
+    let end_y = if enters_merge { my_z } else { ly } + 3.5;
     let mut tag_lbl = format!("Z{z} {}", truncate_ascii(&track.ref_name, 16));
     if let Some(badge) = &track.pr_badge {
         tag_lbl.push_str(&format!(" [{}]", truncate_ascii(&badge.label, 14)));
@@ -1950,6 +2150,38 @@ fn draw_checkpoint_marker(
         }
     }
     svg.close();
+}
+
+fn draw_merge_diamond(
+    svg: &mut SvgWriter,
+    cx: f64,
+    cy: f64,
+    color: &str,
+    filled: bool,
+    opacity: f64,
+    kind: &str,
+) {
+    let r = 5.0;
+    let pts = format!(
+        "{},{} {},{} {},{} {},{}",
+        num(cx),
+        num(cy - r),
+        num(cx + r),
+        num(cy),
+        num(cx),
+        num(cy + r),
+        num(cx - r),
+        num(cy)
+    );
+    svg.tag("polygon")
+        .attr("data-merge-node", kind)
+        .attr("points", pts)
+        .attr("fill", if filled { color } else { pal::BG_SCREEN })
+        .attr("fill-opacity", opacity)
+        .attr("stroke", color)
+        .attr("stroke-opacity", opacity)
+        .attr("stroke-width", 1.7)
+        .end();
 }
 
 fn draw_merge_arrow(
@@ -2953,11 +3185,130 @@ pub(crate) mod tests {
         assert!(html.contains("X: Step | Y: Node | Z: Branch"));
         assert!(html.contains("worker-riscv64"));
         assert!(html.contains("Upstream push cadence (5 pushes)"));
+        assert!(html.contains(r#"data-context="mu-ci-worker""#));
+        assert!(html.contains(r#"data-step="merge""#));
+        assert!(html.contains(r#"data-context="outside-worker""#));
+        assert!(html.contains(r#"data-merge-node="main""#));
+        assert!(html.contains(r#"data-merge-node="merged""#));
         assert!(html.contains(r#"data-connector="fork""#));
         assert!(html.contains(r#"data-connector="merge""#));
         assert!(html.contains("PR #42 MERGED"));
         assert!(html.contains("MIRI@worker-riscv64"));
+        assert!(html.contains("MERGE · trunk"));
+        assert!(html.contains("MERGE · merged"));
+        assert!(!html.contains("MERGE · merged@"));
         assert!(!html.contains("mu-trainway-stations"));
         assert!(!html.contains("MIRIworker-riscv64"));
+    }
+
+    #[test]
+    fn html_trainway_keeps_late_fork_forward_and_bounds_deep_z_histories() {
+        let mut tracks = vec![TrainwayTrack {
+            id: "c5-track-main".into(),
+            ref_name: "main".into(),
+            lane: 0,
+            z_index: 0,
+            fork_stage: 0,
+            is_main: true,
+            is_live: true,
+            push_count: 1,
+            commit_short: Some("1111111".into()),
+            pr_badge: None,
+            dashed: false,
+            fading: false,
+            checkpoints: vec![
+                TrainwayCheckpoint {
+                    stage_index: 0,
+                    stage_name: "FMT".into(),
+                    node_index: Some(0),
+                    node_label: Some("node-a".into()),
+                    signal: SignalGlyph::BlockPassed,
+                    tone: SemanticTone::Pass,
+                    label: Some("Passed".into()),
+                },
+                TrainwayCheckpoint {
+                    stage_index: 2,
+                    stage_name: "WASM32".into(),
+                    node_index: Some(0),
+                    node_label: Some("node-a".into()),
+                    signal: SignalGlyph::BlockPassed,
+                    tone: SemanticTone::Pass,
+                    label: Some("Passed".into()),
+                },
+            ],
+            node_tag: None,
+            node_lost: false,
+            action: None,
+        }];
+        for z in 1_u32..=32 {
+            tracks.push(TrainwayTrack {
+                id: format!("c5-track-feat/{z}"),
+                ref_name: format!("feat/{z}"),
+                lane: z,
+                z_index: z,
+                // Forking from the last completed main stage must still enter forward left-to-right.
+                fork_stage: 2,
+                is_main: false,
+                is_live: z == 1,
+                push_count: 1,
+                commit_short: Some("2222222".into()),
+                pr_badge: Some(TrainwayPrBadge {
+                    label: format!("PR #{z} MERGED"),
+                    tone: SemanticTone::Pass,
+                    merged_into_main: true,
+                    open_toward_main: false,
+                }),
+                dashed: false,
+                fading: false,
+                checkpoints: vec![TrainwayCheckpoint {
+                    stage_index: 0,
+                    stage_name: "FMT".into(),
+                    node_index: Some(0),
+                    node_label: Some("node-a".into()),
+                    signal: SignalGlyph::BlockPassed,
+                    tone: SemanticTone::Pass,
+                    label: Some("Passed".into()),
+                }],
+                node_tag: None,
+                node_lost: false,
+                action: None,
+            });
+        }
+        let mut scene = ConsoleScene::new("ci", "CI");
+        scene.sections = vec![SceneSection::new("sec-ci-trainway", "CI Pipeline Trainway")
+            .with_component(SceneComponent::TrainwayGraph(TrainwayGraph {
+                id: "tw-3d-deep".into(),
+                title: "Deep Z History".into(),
+                stations: vec!["FMT".into(), "CLIPPY".into(), "WASM32".into()],
+                nodes: vec!["node-a".into(), "node-b".into()],
+                tracks,
+                scope_controls: vec![],
+                histogram: vec![],
+                histogram_caption: None,
+                selected_track_id: None,
+            }))];
+        let html = HtmlCoreSkin.render_scene(&scene, SceneViewport::DESKTOP);
+        // First branch fork must start from trunk origin left of FMT (x < 138), never backwards from WASM32.
+        let marker = r#"data-connector="fork""#;
+        let idx = html.find(marker).expect("fork path");
+        let start = html[..idx].rfind("d=\"M").expect("path d");
+        let frag = &html[start..idx];
+        let coords = frag.trim_start_matches("d=\"M");
+        let end_quote = coords.find('"').unwrap_or(coords.len());
+        let tokens: Vec<f64> = coords[..end_quote]
+            .replace('Q', " ")
+            .split_whitespace()
+            .filter_map(|s| s.parse::<f64>().ok())
+            .collect();
+        assert!(
+            tokens.len() >= 6,
+            "expected M x1 y1 Q cx cy x2 y2 in {frag}"
+        );
+        let x1 = tokens[0];
+        let x2 = tokens[4];
+        assert!(
+            x1 < x2,
+            "expected forward left-to-right fork, got x1={x1} x2={x2} in {frag}"
+        );
     }
 }
