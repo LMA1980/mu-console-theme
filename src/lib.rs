@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-only WITH LGPL-3.0-linking-exception
 //! `HtmlCoreSkin` and `WireframeSkin` theme suite for MuConsole (dark only).
 //!
+//! - [`a11y`]: APCA perceptual contrast verifier, pacing tokens, and focus-ring invariants.
 //! - [`tokens`]: colour and chrome tokens for the flat high-contrast UI.
 //! - [`glyphs`]: Nerd Font icon table; also drives the font subset list.
 //! - [`metrics`]: measured font metrics used by the layout solver.
@@ -13,6 +14,7 @@
 //! - [`css`]: generated `tokens.css`.
 #![forbid(unsafe_code)]
 
+pub mod a11y;
 pub mod css;
 pub mod glyphs;
 pub mod html;

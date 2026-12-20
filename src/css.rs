@@ -65,8 +65,10 @@ pub fn tokens_css() -> String {
     for (name, value) in color_tokens() {
         let _ = write!(s, "--{name}:{value};");
     }
+    s.push_str("--focus-ring-color:var(--accent-neon-cyan);--focus-ring-width:2px;--focus-ring-offset:2px;--touch-target-min:44px;--input-font-min:16px;--reading-letter-spacing:0em;--reading-word-spacing:0em;--reading-line-height:1.4;");
     s.push_str("}\n");
     s.push_str("html[data-crt-font=\"opendyslexic\"],#muconsole-shell[data-crt-font=\"opendyslexic\"]{--font-crt:\"OpenDyslexicM Nerd Font Mono\",\"MuCRT\",monospace}\n");
+    s.push_str("html[data-crt-pacing=\"wide\"],#muconsole-shell[data-crt-pacing=\"wide\"]{--reading-letter-spacing:0.035em;--reading-word-spacing:0.09em;--reading-line-height:1.55;letter-spacing:var(--reading-letter-spacing);word-spacing:var(--reading-word-spacing);line-height:var(--reading-line-height)}\n");
     s.push_str("html[data-crt-font=\"opendyslexic\"] svg text,#muconsole-shell[data-crt-font=\"opendyslexic\"] svg text{font-family:var(--font-crt)}\n");
     s.push_str("html[data-skin=\"wireframe\"],html[data-skin=\"wireframe\"] body{margin:0;padding:0;height:100vh;overflow:hidden;height:100dvh;background:var(--mat-dark-slate);color:var(--text-primary)}\n");
     s.push_str("html[data-skin=\"html\"],html[data-skin=\"html\"] body,html:not([data-skin]),html:not([data-skin]) body{margin:0;padding:0;height:auto;min-height:100dvh;overflow-x:hidden;overflow-y:auto;background:var(--mat-dark-slate);color:var(--text-primary);font-family:var(--font-crt)}\n");
@@ -210,6 +212,12 @@ pub fn tokens_css() -> String {
         ".mu-role-row .mu-btn[disabled],.mu-role-row .mu-btn[aria-disabled=\"true\"]{opacity:1}\n",
     );
     s.push_str(".mu-invite-secret{padding:10px;background:var(--bg-screen);border:1px solid var(--status-pass);border-radius:4px;overflow-x:auto;word-break:break-all}\n");
+    s.push_str(".mu-qoe-grid,.mu-cad-dfm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:10px;align-items:stretch}\n");
+    s.push_str(".mu-provenance-badge,.mu-conformal-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border:1px solid var(--border-wireframe);border-radius:999px;font-size:12px;background:var(--bg-screen)}\n");
+    s.push_str(".mu-conformal-bar{position:relative;height:8px;width:100%;min-width:64px;background:var(--bg-panel);border:1px solid var(--border-wireframe);border-radius:999px;overflow:hidden}\n");
+    s.push_str(".mu-conformal-range{position:absolute;top:0;bottom:0;background:var(--status-info);opacity:0.75}\n");
+    s.push_str(".mu-conformal-range[data-anomaly=\"true\"]{background:var(--status-warn)}\n");
+    s.push_str("@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}\n");
     s.push_str("@media (max-width:520px){.mu-console-scene{padding:8px 10px 20px}.mu-scene-grid,.mu-sparkline-grid{grid-template-columns:1fr}.mu-btn,.mu-tab{min-width:44px;min-height:44px}input,select,textarea,.mu-input{font-size:16px}}\n");
     s
 }
