@@ -7,7 +7,7 @@
 //! - flat `#0e1116` canvas / `#141922` panel fill;
 //! - crisp `1 px` `#2b3440` borders;
 //! - solid semantic status colours (`#33f08a` pass, `#ffb43a` warn/active,
-//!   `#ff4d4d` fail, `#5fb3ff` info);
+//!   `#ff6b6b` fail, `#5fb3ff` info);
 //! - geometric signal shapes (`■`, `▢`, `✕`, `▫`, `●`, `◯`, `○`);
 //! - zero decorative SVG filters or raster textures.
 
@@ -63,11 +63,11 @@ pub use crate::tokens::wireframe::BG_DISABLED;
 pub const BORDER: &str = "#2b3440";
 pub use crate::tokens::wireframe::BORDER_DISABLED;
 pub const TEXT_PRIMARY: &str = "#e6edf3";
-pub const TEXT_MUTED: &str = "#8b949e";
+pub const TEXT_MUTED: &str = "#98a2ad";
 pub use crate::tokens::wireframe::TEXT_DISABLED;
 pub const COLOR_PASS: &str = "#33f08a";
 pub const COLOR_WARN: &str = "#ffb43a";
-pub const COLOR_FAIL: &str = "#ff4d4d";
+pub const COLOR_FAIL: &str = "#ff6b6b";
 pub const COLOR_INFO: &str = "#5fb3ff";
 
 /// Flat high-contrast wireframe skin.

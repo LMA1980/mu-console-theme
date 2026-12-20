@@ -21,11 +21,11 @@ pub mod wireframe {
     pub const BORDER: &str = "#2b3440";
     pub const BORDER_DISABLED: &str = "#252d38";
     pub const TEXT_PRIMARY: &str = "#e6edf3";
-    pub const TEXT_MUTED: &str = "#8b949e";
+    pub const TEXT_MUTED: &str = "#98a2ad";
     pub const TEXT_DISABLED: &str = "#636e7b";
     pub const PASS: &str = "#33f08a";
     pub const WARN: &str = "#ffb43a";
-    pub const FAIL: &str = "#ff4d4d";
+    pub const FAIL: &str = "#ff6b6b";
     pub const INFO: &str = "#5fb3ff";
 }
 
