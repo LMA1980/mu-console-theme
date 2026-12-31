@@ -75,7 +75,7 @@ pub fn tokens_css() -> String {
     s.push_str("#muconsole-shell{display:flex;flex-direction:column;margin:0;padding:0}\n");
     s.push_str("#muconsole-shell[data-skin=\"wireframe\"],html[data-skin=\"wireframe\"] #muconsole-shell{height:100vh;height:100dvh;overflow:hidden}\n");
     s.push_str("#muconsole-shell[data-skin=\"html\"],html[data-skin=\"html\"] #muconsole-shell{height:auto;min-height:100dvh;overflow:visible}\n");
-    s.push_str("#muconsole-header{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;height:48px;background:var(--mat-dark-slate);border-bottom:1px solid var(--accent-neon-cyan);gap:12px;padding:0 16px;box-sizing:border-box;flex-shrink:0}\n");
+    s.push_str("#muconsole-header{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;min-height:48px;height:auto;flex-wrap:wrap;background:var(--mat-dark-slate);border-bottom:1px solid var(--accent-neon-cyan);gap:8px 12px;padding:6px 16px;box-sizing:border-box;flex-shrink:0}\n");
     s.push_str(".skip-link{position:absolute;top:-9999px;left:-9999px}\n");
     s.push_str(".skip-link:focus{top:8px;left:8px;z-index:1000;padding:8px 12px;background:var(--accent-neon-cyan);color:#000;font-family:var(--font-crt);text-decoration:none;border-radius:2px;font-weight:700}\n");
     s.push_str("#muconsole-filter{font-family:var(--font-crt);font-size:16px;color:var(--accent-neon-cyan);background:rgba(0,0,0,0.45);border:1px solid var(--accent-neon-cyan);border-radius:3px;padding:4px 10px;outline:none;box-sizing:border-box}\n");
@@ -160,7 +160,15 @@ pub fn tokens_css() -> String {
     s.push_str(".mu-table th,.mu-table td{padding:8px 10px;border-bottom:1px solid var(--border-wireframe);text-align:left;vertical-align:middle}\n");
     s.push_str(".mu-log-lines{margin:0;padding:8px 10px;list-style:none;background:var(--bg-screen);border:1px solid var(--border-wireframe);border-radius:4px;font-size:12.5px;overflow-x:auto}\n");
     s.push_str(".mu-log-viewer[data-component-id=\"obs-logs-viewer\"] .mu-log-lines{max-height:clamp(360px,68dvh,820px);overflow-y:auto;overscroll-behavior:contain}\n");
+    s.push_str(".mu-log-viewer[data-component-id=\"ci-job-raw-logs\"] .mu-log-lines{max-height:clamp(320px,60dvh,760px);overflow-y:auto;overscroll-behavior:contain}\n");
     s.push_str(".mu-log-line{display:flex;flex-wrap:wrap;gap:8px;padding:3px 0}\n");
+    s.push_str(".mu-log-line[data-tone=\"pass\"] .mu-log-text,.mu-log-tone-success{color:var(--status-pass)}\n");
+    s.push_str(".mu-log-line[data-tone=\"warn\"] .mu-log-text,.mu-log-tone-warn{color:var(--status-warn)}\n");
+    s.push_str(".mu-log-line[data-tone=\"fail\"] .mu-log-text,.mu-log-tone-error{color:var(--status-fail)}\n");
+    s.push_str(".mu-log-line[data-tone=\"info\"] .mu-log-text,.mu-log-tone-info{color:var(--status-info)}\n");
+    s.push_str(".mu-log-tone-muted,.mu-log-ln,.mu-log-ts{color:var(--text-muted)}\n");
+    s.push_str(".mu-log-tone-accent{color:var(--accent-neon-cyan)}\n");
+    s.push_str(".mu-log-tone-default{color:var(--text-primary)}\n");
     s.push_str(".mu-log-viewer[data-wrap=\"true\"] .mu-log-text{white-space:pre-wrap;word-break:break-word}\n");
     s.push_str(".mu-log-viewer[data-wrap=\"false\"] .mu-log-text{white-space:pre}\n");
     s.push_str(".mu-gate-list,.mu-trainway-tracks,.mu-session-roles,.mu-role-badges{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}\n");
@@ -217,7 +225,15 @@ pub fn tokens_css() -> String {
     s.push_str(".mu-conformal-bar{position:relative;height:8px;width:100%;min-width:64px;background:var(--bg-panel);border:1px solid var(--border-wireframe);border-radius:999px;overflow:hidden}\n");
     s.push_str(".mu-conformal-range{position:absolute;top:0;bottom:0;background:var(--status-info);opacity:0.75}\n");
     s.push_str(".mu-conformal-range[data-anomaly=\"true\"]{background:var(--status-warn)}\n");
+    s.push_str(".mu-span-track{position:relative;height:8px;min-width:120px;background:var(--bg-screen);border:1px solid var(--border-wireframe);border-radius:999px;overflow:hidden}\n");
+    s.push_str(".mu-span-fill{position:absolute;top:0;bottom:0;background:var(--status-info);border-radius:999px}\n");
+    s.push_str(".mu-span-fill[data-tone=\"fail\"]{background:var(--status-fail)}\n");
+    s.push_str(".mu-span-fill[data-tone=\"warn\"]{background:var(--status-warn)}\n");
+    s.push_str(".mu-span-fill[data-tone=\"pass\"]{background:var(--status-pass)}\n");
+    s.push_str(".mu-wave-badge{display:inline-flex;align-items:center;padding:1px 6px;border:1px solid var(--border-wireframe);border-radius:999px;font-size:11px;color:var(--accent-neon-cyan);background:var(--bg-screen)}\n");
+    s.push_str(".mu-kpi-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}\n");
     s.push_str("@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}}\n");
+    s.push_str("@media (max-width:720px){#muconsole-header{padding:6px 10px;gap:6px}#muconsole-filter{flex:1 1 100%;max-width:100%}#muconsole-aria-polite,#muconsole-aria-assertive{flex:1 1 auto;min-width:0;max-width:100%}.mu-status-lamps{margin-left:0;width:100%}}\n");
     s.push_str("@media (max-width:520px){.mu-console-scene{padding:8px 10px 20px}.mu-scene-grid,.mu-sparkline-grid{grid-template-columns:1fr}.mu-btn,.mu-tab{min-width:44px;min-height:44px}input,select,textarea,.mu-input{font-size:16px}}\n");
     s
 }
@@ -277,6 +293,14 @@ mod tests {
         assert!(css.contains(
             ".mu-log-viewer[data-component-id=\"obs-logs-viewer\"] .mu-log-lines{max-height:clamp(360px,68dvh,820px);overflow-y:auto;overscroll-behavior:contain}"
         ));
+        assert!(css.contains(
+            ".mu-log-viewer[data-component-id=\"ci-job-raw-logs\"] .mu-log-lines{max-height:clamp(320px,60dvh,760px);overflow-y:auto;overscroll-behavior:contain}"
+        ));
+        assert!(css.contains(".mu-log-tone-error{color:var(--status-fail)}"));
+        assert!(css.contains("#muconsole-header{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;min-height:48px;height:auto;flex-wrap:wrap;"));
+        assert!(
+            css.contains("@media (max-width:720px){#muconsole-header{padding:6px 10px;gap:6px}")
+        );
         assert!(css.contains(
             ".mu-area-nav,.mu-subview-nav,.mu-repo-selector,.mu-app-selector{min-width:0;max-width:100%}"
         ));
